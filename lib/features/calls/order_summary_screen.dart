@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/formatting.dart';
+import '../../core/ui.dart';
 import '../master_data/master_data_state.dart';
 import 'call_navigation.dart';
 import 'call_rules.dart';
@@ -89,9 +90,9 @@ class OrderSummaryScreen extends StatelessWidget {
           amount('Total Estimated Amount', draft.totalEstimated, bold: true, key: const Key('summaryTotal')),
         ],
       ),
-      bottomNavigationBar: SafeArea(
+      bottomNavigationBar: BottomBar(
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: EdgeInsets.zero,
           child: FilledButton(key: const Key('summarySubmit'), onPressed: () => _submit(context), child: const Text('Submit')),
         ),
       ),

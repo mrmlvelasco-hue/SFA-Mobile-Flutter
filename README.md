@@ -5,6 +5,49 @@ Flutter rewrite of the SFA sales-force-automation mobile app. The previous mobil
 backend contract, not a direct code port. It talks to the Python/FastAPI backend in the
 `SFA-API` repo's `/api/v1` routes.
 
+## UI/UX (2026-11-26): aligned with the "SFA Mobile & Portal — UI/UX Mockups"
+
+The app now follows the mobile mockups (Main / Home / Route / Call / Order / Sync artboards):
+
+- **Look**: navy headers (`#0F2A5C`), blue primary (`#1F4E9E`), light grey page (`#F4F6FA`),
+  white cards with a 1px border and 14px corners, status pills (green / amber / blue / grey / red),
+  Inter for text and Space Grotesk for titles and figures. The fonts are bundled in
+  `assets/fonts` (SIL Open Font License), so nothing is downloaded at runtime. Tokens:
+  `lib/core/app_colors.dart`; theme: `lib/core/app_theme.dart`; shared pieces (StatusPill, SfaCard,
+  TagBadge, NavyHeader, PageHeader, FilterPill, BottomBar, NoteBanner, QtyStepper): `lib/core/ui.dart`.
+- **Navigation**: bottom tabs **Home · Route · Orders · Sync · More** replace the RN drawer. The
+  drawer's other sections are listed under More (placeholders until ported) with Log out.
+- **Sign in**: navy top with the app mark, white sheet with Username / Password, Forgot password,
+  Sign in, the two-devices note and the app version.
+- **Home**: "Good morning, Juan", routing date, today's route card (done of scheduled calls,
+  productive / no order / remaining; tap it to open Route), Actual vs COOB as four KPI cards plus
+  Revenue GSR, and the "N transactions waiting to sync · Review" banner.
+- **Route**: search, Scheduled / Unscheduled (kept from the RN app), All / Pending / Done chips, and
+  a card per customer: number badge, outlet, code · payment term · channel, status pill
+  (Pending, In call, Ordered, No order).
+- **Call**: navy header with outlet, code · stop · route, a live call timer and the geofence tile
+  (says "Not checked" until GPS is ported); customer details card (More details expands); the
+  six call activities as a 3-column grid (Sales order, Outlet inventory, Payment collection,
+  Empties pullout, Sales return, Subsidiary ledger); Cancel call / End call along the bottom.
+- **Add order**: "Works offline" pill, SKU cards with price, stock and a −/qty/+ stepper (the
+  quantity can also be typed), and a footer with cases · SKUs, discounts, estimated total and
+  **Add to order**.
+- **Sync** (new): the Sync center -- what is waiting to upload (orders, outlet inventory, end
+  calls saved offline; Queued / Retry n / Not accepted with Dismiss), **Sync now**, what was
+  downloaded for offline use, and **Download today's data again**.
+- **Orders** (new): today's orders taken on the phone (Sent / Waiting to sync / Not accepted /
+  Being taken, cases, delivery date, total) and the customers already ordered on the server.
+- The other order screens (Order Management, Misc Discount, Summary, Signature, Outlet Inventory)
+  take the new theme and footer bar.
+
+Differences from the mockups, on purpose: no "Online/Offline" dot (the app doesn't check the
+connection yet), no route map (needs GPS), the geofence tile says "Not checked", no "Suggested" quantity
+or promo pills on Add order (no suggested-order data or promo engine yet), and the login note
+mentions the two-device limit only (the backend has no business-hours rule).
+
+**Needs Flutter 3.27 or newer** (the theme uses `CardThemeData` / `DialogThemeData`). Run
+`flutter --version`; if older, `flutter upgrade`.
+
 ## Status (2026-11-19) -- Milestone 4: the call and the order
 
 The main route process now works end to end, like the RN app:
@@ -155,8 +198,10 @@ Current tests (`test/`) -- none need the backend running; they use fakes from `t
 - `formatting_test.dart` -- the number/date rules ported from the RN utils
 - `route_call_state_test.dart` -- scheduled/unscheduled rules, sorting, search, one row per
   customer, the Done rule
-- `route_call_schedule_screen_test.dart` -- lists, filters, searches, shows Done, opens a customer,
-  ongoing/done from calls made on the phone, the offline banner
+- `route_call_schedule_screen_test.dart` -- lists, Scheduled/Unscheduled, All/Pending/Done, search,
+  Ordered / In call / No order pills, opens a customer
+- `home_shell_test.dart` -- Home greeting / route progress / KPI cards, bottom tabs, the sync
+  banner -> Sync center -> Sync now, Orders, name helpers
 - `order_draft_test.dart` -- order totals, delivery-date rules, the `order/submit` payload field by
   field, credit check, ship-to choices, SKU catalog/stock/search rules
 - `call_state_test.dart` -- one call at a time, cancel rule, outlet inventory changes and the
@@ -173,7 +218,7 @@ good model for the seed data).
 ## Layout
 
     lib/
-      core/            outbox.dart (requests waiting for a connection),
+      core/            ui.dart (shared widgets of the mockups), outbox.dart (requests waiting for a connection),
                        offline_store.dart (saved downloads, one JSON file each), formatting.dart (RN number/date
                        rules), safe_notifier.dart,
                        api_config.dart (base URL/app version), api_client.dart (Dio + response envelope),
@@ -185,7 +230,7 @@ good model for the seed data).
                        auth_state.dart (ChangeNotifier session state), login_screen.dart, sfa_user.dart
         master_data/   master_data_state.dart (the 16-call download, saving/restoring, pricing cache),
                        master_data_repository.dart, download_screen.dart
-        dashboard/     dashboard_state.dart, dashboard_screen.dart, gauge_card.dart
+        dashboard/     dashboard_state.dart, dashboard_screen.dart (Home)
         route_calls/   route_call.dart (model), route_call_state.dart (filter/search/done logic, from the
                        saved download), route_call_schedule_screen.dart
         calls/         call_state.dart (today's calls, saved on the phone; sends via the outbox),
@@ -194,9 +239,12 @@ good model for the seed data).
                        rebates...), customer_screen.dart, outlet_inventory_screen.dart,
                        order_management_screen.dart, add_order_screen.dart, misc_discount_screen.dart,
                        order_summary_screen.dart, signature_screen.dart + signature_pad.dart
-        home/          drawer_shell.dart (post-login app shell + drawer), menu_items.dart (ported menu list)
+        home/          home_shell.dart (bottom tabs), more_screen.dart, menu_items.dart (sections not ported yet)
+        sync/          sync_screen.dart (Sync center)
+        orders/        orders_screen.dart (today's orders)
         placeholder/   coming_soon_screen.dart (stand-in for unbuilt sections)
-      main.dart        MaterialApp + AuthGate (Login vs DrawerShell by auth status)
+      main.dart        MaterialApp + AuthGate (Login vs HomeShell by auth status)
+    assets/fonts/      Inter + Space Grotesk (bundled, OFL)
     test/              widget + unit tests (see above)
 
 ## Next milestones (planned, not started)

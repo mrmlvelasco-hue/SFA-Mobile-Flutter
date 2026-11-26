@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/formatting.dart';
+import '../../core/ui.dart';
 import '../master_data/master_data_state.dart';
 import 'call_navigation.dart';
 import 'call_state.dart';
@@ -184,9 +185,9 @@ class _OutletInventoryScreenState extends State<OutletInventoryScreen> {
           bottom: const TabBar(tabs: [Tab(text: 'Fulls'), Tab(text: 'Empty')]),
         ),
         body: TabBarView(children: [_list(_fulls, false), _list(_empties, true)]),
-        bottomNavigationBar: SafeArea(
+        bottomNavigationBar: BottomBar(
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.zero,
             child: FilledButton(
               key: const Key('saveOutletInventory'),
               onPressed: _saving ? null : _save,

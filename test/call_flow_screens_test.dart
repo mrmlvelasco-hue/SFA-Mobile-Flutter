@@ -49,6 +49,9 @@ Map<String, dynamic> _data() => {
     };
 
 Future<(CallState, FakeOutbox)> _pump(WidgetTester tester, String accountStatus) async {
+  tester.view.physicalSize = const Size(1080, 2400);
+  tester.view.devicePixelRatio = 2.5;
+  addTearDown(tester.view.reset);
   final auth = signedInAuth();
   final masterData = MasterDataState(auth: auth, repository: FakeMasterDataRepository(), store: InMemoryOfflineStore())
     ..data = _data()
@@ -105,9 +108,6 @@ void main() {
   });
 
   testWidgets('order flow up to the signature (NREQ customer)', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.5;
-    addTearDown(tester.view.reset);
     final (calls, _) = await _pump(tester, 'Mixed NREQ');
     await tester.tap(find.byKey(const Key('startCall')));
     await tester.pumpAndSettle();
@@ -126,7 +126,7 @@ void main() {
     final draft = calls.record('C1')!.draft!;
     expect(draft.lines.single.quantity, 2);
     expect(draft.lines.single.netInventory, 40);
-    expect(find.text('PHP 374.00'), findsOneWidget); // (196 - 9) x 2
+    expect(find.text('₱ 374.00'), findsOneWidget); // (196 - 9) x 2
 
     await tester.tap(find.byKey(const Key('orderNext')));
     await tester.pumpAndSettle();

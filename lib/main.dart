@@ -7,7 +7,7 @@ import 'features/auth/auth_state.dart';
 import 'features/auth/login_screen.dart';
 import 'features/calls/call_state.dart';
 import 'features/dashboard/dashboard_state.dart';
-import 'features/home/drawer_shell.dart';
+import 'features/home/home_shell.dart';
 import 'features/master_data/download_screen.dart';
 import 'features/master_data/master_data_state.dart';
 import 'features/placeholder/coming_soon_screen.dart';
@@ -123,7 +123,7 @@ class SignedInHome extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => RouteCallState.fromDownload(masterData.data)),
         ChangeNotifierProvider(create: (ctx) => DashboardState(auth: ctx.read<AuthState>())),
       ],
-      child: const DrawerShell(),
+      child: const HomeShell(),
     );
   }
 }

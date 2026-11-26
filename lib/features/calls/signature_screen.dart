@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/formatting.dart';
+import '../../core/ui.dart';
 import 'call_navigation.dart';
 import 'call_state.dart';
 import 'order_draft.dart';
@@ -64,7 +65,7 @@ class _SignatureScreenState extends State<SignatureScreen> {
         padding: const EdgeInsets.all(12),
         children: [
           Text(widget.ctx.text('outlet_name'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-          Text('Total Estimated Amount: PHP ${numberWithDecimals(widget.draft.totalEstimated)}'),
+          Text('Total Estimated Amount: ₱ ${numberWithDecimals(widget.draft.totalEstimated)}'),
           const SizedBox(height: 12),
           const Text('Customer Signature'),
           const SizedBox(height: 6),
@@ -81,9 +82,9 @@ class _SignatureScreenState extends State<SignatureScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: SafeArea(
+      bottomNavigationBar: BottomBar(
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: EdgeInsets.zero,
           child: FilledButton(
             key: const Key('submitOrder'),
             onPressed: _sending ? null : _submit,

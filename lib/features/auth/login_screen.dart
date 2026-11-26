@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/api_config.dart';
 import '../../core/app_colors.dart';
+import '../../core/app_theme.dart';
+import '../../core/ui.dart';
 import 'auth_state.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -52,10 +56,7 @@ class _LoginScreenState extends State<LoginScreen> {
       ..showSnackBar(
         SnackBar(
           content: Text(message),
-          backgroundColor: AppColors.red2,
-          behavior: SnackBarBehavior.floating,
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          backgroundColor: AppColors.danger,
           duration: const Duration(seconds: 5),
         ),
       );
@@ -66,75 +67,115 @@ class _LoginScreenState extends State<LoginScreen> {
     final auth = context.watch<AuthState>();
     final isLoading = auth.status == AuthStatus.signingIn;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Form(
-              key: _formKey,
+    // The mockup's sign-in: navy top with the app mark and title, white sheet with the form.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: AppColors.navy,
+        body: CustomScrollView(
+          slivers: [
+            SliverFillRemaining(
+              hasScrollBody: false,
               child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 32),
-                  const Text(
-                    'SFA',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: AppColors.primary),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Sales Force Automation',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 14, color: AppColors.grayLight),
-                  ),
-                  const SizedBox(height: 40),
-                  TextFormField(
-                    key: const Key('usernameField'),
-                    controller: _usernameController,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(labelText: 'Username', prefixIcon: Icon(Icons.person_outline)),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Username is required' : null,
-                  ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    key: const Key('passwordField'),
-                    controller: _passwordController,
-                    obscureText: _obscurePassword,
-                    textInputAction: TextInputAction.done,
-                    onFieldSubmitted: (_) => _submit(),
-                    decoration: InputDecoration(
-                      labelText: 'Password',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
-                        onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(28, MediaQuery.of(context).padding.top + 48, 28, 36),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+                            child: const Icon(Icons.trending_up_rounded, color: AppColors.primary, size: 32),
+                          ),
+                          const SizedBox(height: 14),
+                          Text('Sales Force Automation', style: AppText.display(32, color: Colors.white)),
+                          const SizedBox(height: 14),
+                          const Text(
+                            "Sign in with your network account to download today's route.",
+                            style: TextStyle(fontSize: 15, height: 1.5, color: AppColors.onNavyMuted),
+                          ),
+                        ],
                       ),
                     ),
-                    validator: (v) => (v == null || v.isEmpty) ? 'Password is required' : null,
-                  ),
-                  const SizedBox(height: 24),
-                  ElevatedButton(
-                    onPressed: isLoading ? null : _submit,
-                    child: isLoading
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white))
-                        : const Text('Login'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextButton(
-                    onPressed: isLoading
-                        ? null
-                        : () => Navigator.of(context).pushNamed('/forgot-password'),
-                    child: const Text('Forgot password?'),
-                  ),
-                ],
-              ),
+                    Expanded(
+                      child: Container(
+                        decoration: const BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                        ),
+                        padding: EdgeInsets.fromLTRB(28, 32, 28, 20 + MediaQuery.of(context).padding.bottom),
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              LabeledField(
+                                label: 'Username',
+                                child: TextFormField(
+                                  key: const Key('usernameField'),
+                                  controller: _usernameController,
+                                  textInputAction: TextInputAction.next,
+                                  autocorrect: false,
+                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Username is required' : null,
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+                              LabeledField(
+                                label: 'Password',
+                                child: TextFormField(
+                                  key: const Key('passwordField'),
+                                  controller: _passwordController,
+                                  obscureText: _obscurePassword,
+                                  textInputAction: TextInputAction.done,
+                                  onFieldSubmitted: (_) => _submit(),
+                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                                  decoration: InputDecoration(
+                                    suffixIcon: IconButton(
+                                      tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                                      icon: Icon(_obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                                          color: AppColors.textSecondary),
+                                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                                    ),
+                                  ),
+                                  validator: (v) => (v == null || v.isEmpty) ? 'Password is required' : null,
+                                ),
+                              ),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton(
+                                  onPressed: isLoading ? null : () => Navigator.of(context).pushNamed('/forgot-password'),
+                                  child: const Text('Forgot password?'),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              ElevatedButton(
+                                onPressed: isLoading ? null : _submit,
+                                child: isLoading
+                                    ? const SizedBox(
+                                        height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                    : const Text('Sign in'),
+                              ),
+                              const SizedBox(height: 18),
+                              const NoteBanner(
+                                icon: Icons.schedule,
+                                text: 'You can sign in on up to two registered devices per account.',
+                              ),
+                              const Spacer(),
+                              const SizedBox(height: 20),
+                              Text('App version ${ApiConfig.appVersion}', style: AppText.caption),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
             ),
-          ),
+          ],
         ),
       ),
     );

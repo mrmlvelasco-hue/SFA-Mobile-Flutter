@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/formatting.dart';
+import '../../core/ui.dart';
 import '../master_data/master_data_state.dart';
 import 'call_navigation.dart';
 import 'call_rules.dart';
@@ -98,7 +99,7 @@ class _MiscDiscountScreenState extends State<MiscDiscountScreen> {
             CheckboxListTile(
               key: const Key('pickupDiscount'),
               value: _draft.pickupSelected,
-              title: Text('PHP ${numberWithDecimals(pickup)}'),
+              title: Text('₱ ${numberWithDecimals(pickup)}'),
               onChanged: (v) => setState(() => _draft.pickupSelected = v ?? false),
             ),
           const Divider(),
@@ -147,9 +148,9 @@ class _MiscDiscountScreenState extends State<MiscDiscountScreen> {
           ],
         ],
       ),
-      bottomNavigationBar: SafeArea(
+      bottomNavigationBar: BottomBar(
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: EdgeInsets.zero,
           child: Row(
             children: [
               Expanded(

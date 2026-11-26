@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
+import '../../core/ui.dart';
 import '../master_data/master_data_state.dart';
 import 'call_navigation.dart';
 import 'order_draft.dart';
@@ -66,113 +68,141 @@ class _AddOrderScreenState extends State<AddOrderScreen> {
   @override
   Widget build(BuildContext context) {
     final shown = _catalog.where((s) => matchesSkuSearch(s.description, _query)).toList();
+    final picked = [for (final s in _catalog) if ((_picked[s.sapNumber] ?? 0) > 0) s];
+    final cases = picked.fold<int>(0, (sum, s) => sum + _picked[s.sapNumber]!);
+    final discounts = picked.fold<num>(0, (sum, s) => sum + s.discountTotal.abs() * _picked[s.sapNumber]!);
+    final total = picked.fold<num>(0, (sum, s) => sum + s.wsp * _picked[s.sapNumber]!) - discounts;
+    final date = widget.draft.deliveryDate;
     return Scaffold(
-      appBar: AppBar(title: const Text('Add Order')),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-            child: TextField(
-              key: const Key('skuSearch'),
-              decoration: const InputDecoration(hintText: 'Search SKU', prefixIcon: Icon(Icons.search), isDense: true),
-              onChanged: (v) => setState(() => _query = v),
+          PageHeader(
+            title: 'Add order',
+            subtitle: [
+              widget.ctx.text('outlet_name'),
+              if (date != null) '${widget.draft.orderType.label} ${DateFormat('EEE, d MMM').format(date)}',
+            ].join(' · '),
+            onBack: () => Navigator.of(context).maybePop(),
+            trailing: const StatusPill('Works offline'),
+            bottom: LabeledField(
+              label: 'Search SKU',
+              child: TextField(
+                key: const Key('skuSearch'),
+                decoration: const InputDecoration(
+                    hintText: 'Name', prefixIcon: Icon(Icons.search, color: AppColors.textSecondary), isDense: true),
+                onChanged: (v) => setState(() => _query = v),
+              ),
             ),
           ),
           Expanded(
             child: shown.isEmpty
-                ? const Center(child: Text('No SKU found'))
-                : ListView.builder(
+                ? Center(child: Text('No SKU found', style: AppText.display(18, color: AppColors.textSecondary)))
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
                     itemCount: shown.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (_, i) => _SkuTile(
                       key: ValueKey(shown[i].sapNumber),
                       sku: shown[i],
                       quantity: _picked[shown[i].sapNumber] ?? 0,
+                      pickUp: widget.draft.orderType == OrderType.pickUp,
                       onChanged: (q) => _setQty(shown[i], q),
                     ),
                   ),
           ),
         ],
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: FilledButton(
-            key: const Key('addOrderDone'),
-            onPressed: _picked.isEmpty ? null : _done,
-            child: Text('Add (${_picked.length})'),
-          ),
+      bottomNavigationBar: BottomBar(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text('$cases ${cases == 1 ? 'case' : 'cases'} · ${picked.length} SKU${picked.length == 1 ? '' : 's'}',
+                      style: AppText.caption.copyWith(fontSize: 13)),
+                ),
+                Text('Discounts − ₱ ${numberWithDecimals(discounts)}', style: AppText.caption.copyWith(fontSize: 13)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Estimated total', style: AppText.caption),
+                      Text('₱ ${numberWithDecimals(total)}', key: const Key('addOrderTotal'), style: AppText.display(24)),
+                    ],
+                  ),
+                ),
+                FilledButton(
+                  key: const Key('addOrderDone'),
+                  onPressed: _picked.isEmpty ? null : _done,
+                  child: const Text('Add to order'),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _SkuTile extends StatefulWidget {
-  const _SkuTile({super.key, required this.sku, required this.quantity, required this.onChanged});
+class _SkuTile extends StatelessWidget {
+  const _SkuTile({super.key, required this.sku, required this.quantity, required this.pickUp, required this.onChanged});
   final Sku sku;
   final int quantity;
+  final bool pickUp;
   final ValueChanged<int> onChanged;
 
   @override
-  State<_SkuTile> createState() => _SkuTileState();
-}
-
-class _SkuTileState extends State<_SkuTile> {
-  late final TextEditingController _qty =
-      TextEditingController(text: widget.quantity == 0 ? '' : widget.quantity.toString());
-
-  @override
-  void didUpdateWidget(covariant _SkuTile oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.sku.sapNumber != widget.sku.sapNumber) {
-      _qty.text = widget.quantity == 0 ? '' : widget.quantity.toString();
-    }
-  }
-
-  @override
-  void dispose() {
-    _qty.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final s = widget.sku;
-    final q = widget.quantity;
+    final s = sku;
+    final q = quantity;
     final short = q > 0 && (s.netInventory == 0 || q > s.netInventory);
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      color: q > 0 ? AppColors.green : null,
-      child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(s.description, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  Text('${s.unit}  PHP ${numberWithDecimals(s.wsp)}  |  Stock: ${s.netInventory}',
-                      style: const TextStyle(fontSize: 12)),
-                  if (short)
-                    const Text('Not enough stock', style: TextStyle(color: AppColors.red2, fontSize: 12)),
-                ],
+    final (note, tone) = short || s.netInventory == 0
+        ? (s.netInventory == 0 ? 'Out of stock' : 'Only ${s.netInventory} in stock', Tone.warning)
+        : s.discountTotal != 0
+            ? ('Less ₱ ${numberWithDecimals(s.discountTotal.abs())}', Tone.success)
+            : (pickUp && s.pickupDiscount != 0)
+                ? ('Pick-up discount', Tone.info)
+                : ('Stock ${s.netInventory}', Tone.neutral);
+    return SfaCard(
+      color: q > 0 ? AppColors.tint : null,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(s.description, style: AppText.strong),
+                    const SizedBox(height: 3),
+                    Text('SAP ${s.sapNumber.replaceFirst(RegExp(r'^0+'), '')} · ${s.unit} · Stock ${s.netInventory}',
+                        style: AppText.caption),
+                  ],
+                ),
               ),
-            ),
-            SizedBox(
-              width: 70,
-              child: TextField(
-                key: Key('skuQty-${s.sapNumber}'),
-                controller: _qty,
-                textAlign: TextAlign.center,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(hintText: '0', isDense: true),
-                onChanged: (v) => widget.onChanged(jsParseInt(v)),
-              ),
-            ),
-          ],
-        ),
+              const SizedBox(width: 10),
+              Text('₱ ${numberWithDecimals(s.wsp)}', style: AppText.display(14)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: Align(alignment: Alignment.centerLeft, child: StatusPill(note, tone: tone))),
+              QtyStepper(value: q, fieldKey: Key('skuQty-${s.sapNumber}'), onChanged: onChanged),
+            ],
+          ),
+        ],
       ),
     );
   }

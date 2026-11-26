@@ -12,6 +12,10 @@ import 'helpers.dart';
 
 Future<RouteCallState> _pumpScreen(WidgetTester tester,
     {List<Map<String, dynamic>> orders = const [], CallState? calls, FakeOutbox? outbox}) async {
+  // A phone-sized screen (the default 800x600 test surface is shorter than the header + list).
+  tester.view.physicalSize = const Size(1080, 2400);
+  tester.view.devicePixelRatio = 2.5;
+  addTearDown(tester.view.reset);
   final state = RouteCallState.fromDownload(downloadDataWith(orders: orders));
   final auth = signedInAuth();
   final box = outbox ?? FakeOutbox();
@@ -43,7 +47,7 @@ void main() {
     expect(find.text('Displaying 4 Customer'), findsOneWidget);
   });
 
-  testWidgets('marks a customer with a matching order as Done', (tester) async {
+  testWidgets('marks a customer with a matching order as Ordered', (tester) async {
     await _pumpScreen(tester, orders: [
       {
         'customer_number': 'DEMO0002',
@@ -53,16 +57,24 @@ void main() {
       }
     ]);
 
-    expect(find.text('Done'), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('routeCall-DEMO0002')), matching: find.text('Done')), findsOneWidget);
+    expect(find.text('Ordered'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('routeCall-DEMO0002')), matching: find.text('Ordered')), findsOneWidget);
+    expect(find.text('Done 1'), findsOneWidget);
+    expect(find.text('Pending 3'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('statusDone')));
+    await tester.pumpAndSettle();
+    expect(find.text('Displaying 1 Customer'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('statusPending')));
+    await tester.pumpAndSettle();
+    expect(find.text('Displaying 3 Customer'), findsOneWidget);
+    expect(find.byKey(const Key('routeCall-DEMO0002')), findsNothing);
   });
 
   testWidgets('switching to Unscheduled shows only unscheduled customers', (tester) async {
     await _pumpScreen(tester);
 
-    await tester.tap(find.byKey(const Key('scheduleFilter')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Unscheduled').last);
+    await tester.tap(find.text('Unscheduled'));
     await tester.pumpAndSettle();
 
     expect(find.text('Tindahan ni Mang Pepe'), findsOneWidget);
@@ -86,8 +98,8 @@ void main() {
     await tester.tap(find.byKey(const Key('routeCall-DEMO0001')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Customer Master Data'), findsOneWidget);
     expect(find.text('Aling Nena Sari-Sari Store'), findsOneWidget);
+    expect(find.text('Call activities'), findsNothing); // not started yet
     expect(find.byKey(const Key('startCall')), findsOneWidget);
   });
 
@@ -97,18 +109,12 @@ void main() {
     final calls = CallState(auth: auth, outbox: outbox, store: InMemoryOfflineStore());
     await calls.startCall('DEMO0001');
     await _pumpScreen(tester, calls: calls, outbox: outbox);
-    expect(find.descendant(of: find.byKey(const Key('routeCall-DEMO0001')), matching: find.text('Call Ongoing')),
+    expect(find.descendant(of: find.byKey(const Key('routeCall-DEMO0001')), matching: find.text('In call')),
         findsOneWidget);
 
     await calls.endCall({'customer_number': 'DEMO0001'});
     await tester.pumpAndSettle();
-    expect(find.descendant(of: find.byKey(const Key('routeCall-DEMO0001')), matching: find.text('Done')), findsOneWidget);
-  });
-
-  testWidgets('requests saved offline show in a banner', (tester) async {
-    final outbox = FakeOutbox()..online = false;
-    await outbox.send('Order', '/api/v1/order/submit', {'x': 1});
-    await _pumpScreen(tester, outbox: outbox);
-    expect(find.text('1 saved offline, waiting to be sent'), findsOneWidget);
+    // Ended without an order.
+    expect(find.descendant(of: find.byKey(const Key('routeCall-DEMO0001')), matching: find.text('No order')), findsOneWidget);
   });
 }

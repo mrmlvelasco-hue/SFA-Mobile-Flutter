@@ -8,7 +8,7 @@ import '../auth/auth_state.dart';
 
 enum DashboardStatus { loading, loaded, error }
 
-/// One gauge: MTD actual vs target.
+/// One KPI: MTD actual vs target (a card on Home; a gauge in the RN app).
 class DashboardGauge {
   const DashboardGauge({required this.label, required this.percentage, required this.actual, required this.target, this.targetLabel = 'Target'});
   final String label;

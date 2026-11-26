@@ -1,10 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:sfa_mobile/core/api_client.dart';
 import 'package:sfa_mobile/core/offline_store.dart';
 import 'package:sfa_mobile/features/auth/auth_state.dart';
-import 'package:sfa_mobile/features/dashboard/dashboard_screen.dart';
 import 'package:sfa_mobile/features/dashboard/dashboard_state.dart';
 
 import 'helpers.dart';
@@ -106,21 +103,6 @@ void main() {
     await state.load();
 
     expect(state.status, DashboardStatus.error);
-  });
-
-  testWidgets('the screen shows "As of" yesterday and the five gauges', (tester) async {
-    final state = _FakeDashboard(_figures(_sample), auth: signedInAuth(), store: InMemoryOfflineStore());
-    await tester.pumpWidget(MultiProvider(
-      providers: [ChangeNotifierProvider<DashboardState>.value(value: state)],
-      child: const MaterialApp(home: Scaffold(body: DashboardScreen())),
-    ));
-    await tester.pumpAndSettle();
-
-    expect(find.text('As of November 17, 2026 (Tuesday)'), findsOneWidget);
-    expect(find.text('84.3%'), findsOneWidget);
-    expect(find.text('Revenue NSR'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Revenue GSR'), 200);
-    expect(find.text('GSR Target'), findsOneWidget);
   });
 
   test('a rejected token signs the user out', () async {

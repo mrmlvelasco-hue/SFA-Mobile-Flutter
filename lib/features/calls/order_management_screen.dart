@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/formatting.dart';
+import '../../core/ui.dart';
 import '../master_data/master_data_state.dart';
 import 'add_order_screen.dart';
 import 'call_navigation.dart';
@@ -208,15 +209,15 @@ class _OrderManagementScreenState extends State<OrderManagementScreen> {
           Row(
             children: [
               const Expanded(child: Text('Total', style: TextStyle(fontWeight: FontWeight.w800))),
-              Text('PHP ${numberWithDecimals(_draft.listTotal)}',
+              Text('₱ ${numberWithDecimals(_draft.listTotal)}',
                   key: const Key('orderTotal'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             ],
           ),
         ],
       ),
-      bottomNavigationBar: SafeArea(
+      bottomNavigationBar: BottomBar(
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: EdgeInsets.zero,
           child: FilledButton(key: const Key('orderNext'), onPressed: _next, child: const Text('Next')),
         ),
       ),

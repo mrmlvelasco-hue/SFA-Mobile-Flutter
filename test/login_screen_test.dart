@@ -15,7 +15,9 @@ void main() {
   testWidgets('shows validation errors when submitting an empty form', (tester) async {
     await tester.pumpWidget(_wrap(const LoginScreen()));
 
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Login'));
+    final signIn = find.widgetWithText(ElevatedButton, 'Sign in');
+    await tester.ensureVisible(signIn);
+    await tester.tap(signIn);
     await tester.pump();
 
     expect(find.text('Username is required'), findsOneWidget);

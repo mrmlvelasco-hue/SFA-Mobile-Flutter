@@ -1,30 +1,56 @@
 import 'package:flutter/material.dart';
 
-/// Ported 1:1 from the React Native app's `src/constants/colors.js`, so the
-/// Flutter rewrite keeps the same palette.
+/// The palette of the "SFA Mobile & Portal — UI/UX Mockups" design (navy header, blue primary,
+/// neutral cards, status tones). The names below the first block are the RN-era names still used
+/// in a few places, mapped onto the new palette.
 class AppColors {
   AppColors._();
 
-  static const Color gradientForm = Color(0xFFA376F1);
-  static const Color primary = Color(0xFF7D5FFF);
-  static const Color white = Color(0xFFFFFFFF);
-  static const Color dark = Color(0xFF444444);
-  static const Color bgColor = Color(0xFF82CCDD);
-  static const Color warning = Color(0xFFF0D500);
-  static const Color danger = Color(0xFFFF0D0E);
-  static const Color gray = Color(0xFFE2E2E2);
-  static const Color grayFont = Color(0xFF4F4F4F);
-  static const Color gray2 = Color(0xFFF6F6F6);
-  static const Color grayBorder = Color(0xFF828282);
-  static const Color grayLight = Color(0xFF888888);
-  static const Color grayBorder1 = Color(0xFFC2C2C2);
-  static const Color gray3 = Color(0xFF707070);
-  static const Color black = Color(0xFF0A0A0A);
-  static const Color blue = Color(0xFF20509A);
-  static const Color lightBlue = Color(0xFF7AABF5);
-  static const Color green = Color(0xFFE1F2E6);
-  static const Color red = Color(0xFFFF0000);
-  static const Color red2 = Color(0xFFDA3832);
-  static const Color redLight = Color(0xFFFCE6E6);
-  static const Color orange = Color(0xFFF5BC7F);
+  // --- mockup tokens ---------------------------------------------------------------------------
+  static const Color navy = Color(0xFF0F2A5C); // headers, login background
+  static const Color navyRaised = Color(0xFF17397A); // tiles on a navy header
+  static const Color primary = Color(0xFF1F4E9E); // buttons, links, selected
+  static const Color primaryDark = Color(0xFF163A77);
+  static const Color background = Color(0xFFF4F6FA);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color border = Color(0xFFDCE2EC); // cards, dividers
+  static const Color inputBorder = Color(0xFFC5CEDD);
+  static const Color track = Color(0xFFE6EBF3); // progress-bar track
+  static const Color tint = Color(0xFFEEF3FB); // badge / note background
+  static const Color text = Color(0xFF0F1B2D);
+  static const Color textSecondary = Color(0xFF55627A);
+  static const Color textLabel = Color(0xFF3B4A63);
+  static const Color textBody = Color(0xFF2B3A55);
+  static const Color onNavyMuted = Color(0xFFC9D6EE);
+  static const Color accent = Color(0xFFF6A54A); // route progress
+  static const Color endCall = Color(0xFFB5450B);
+
+  // status tones: background / foreground
+  static const Color successBg = Color(0xFFE3F4E8);
+  static const Color successFg = Color(0xFF14602E);
+  static const Color success = Color(0xFF15803D);
+  static const Color successOnNavy = Color(0xFF9FE3B4);
+  static const Color warningBg = Color(0xFFFDEBD3);
+  static const Color warningFg = Color(0xFF7A3E00);
+  static const Color warningSoftBg = Color(0xFFFFF4E5);
+  static const Color warningBorder = Color(0xFFF0C48A);
+  static const Color infoBg = Color(0xFFDCE8FB);
+  static const Color infoFg = Color(0xFF163A77);
+  static const Color neutralBg = Color(0xFFEDF0F5);
+  static const Color neutralFg = Color(0xFF3B4A63);
+  static const Color danger = Color(0xFFB42318);
+  static const Color dangerBg = Color(0xFFFDE8E7);
+
+  // --- older names, mapped onto the palette ----------------------------------------------------
+  static const Color white = surface;
+  static const Color blue = primary;
+  static const Color gray = track;
+  static const Color gray2 = background;
+  static const Color gray3 = textSecondary;
+  static const Color grayFont = textBody;
+  static const Color grayLight = textSecondary;
+  static const Color green = successBg;
+  static const Color orange = warningBg;
+  static const Color red2 = danger;
+  static const Color redLight = dangerBg;
 }

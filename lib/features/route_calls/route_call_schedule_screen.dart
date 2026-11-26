@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
-import '../../core/outbox.dart';
+import '../../core/app_theme.dart';
+import '../../core/ui.dart';
 import '../calls/call_navigation.dart';
 import '../calls/call_state.dart';
 import '../calls/customer_screen.dart';
@@ -14,11 +15,12 @@ import 'route_call_state.dart';
 /// Reads the downloaded master data, so it works offline (no refresh: the data is downloaded once
 /// after login, as in the RN app).
 ///
-/// Tapping a customer opens Customer Master Data (Start Call and the order flow). Calls started or
-/// ended on this phone show as ongoing/done; requests saved offline show in a banner on top.
+/// Laid out as the mockup's "Route call schedule": search, Scheduled/Unscheduled (as in the RN
+/// app), All/Pending/Done, and one card per customer with its status (Pending, In call, Ordered,
+/// No order). Tapping a customer opens the call screen.
 ///
-/// Not ported yet: the map of customer locations behind the list (needs a maps package + API
-/// key, deferred with GPS) and the "You are offline" banner.
+/// Not ported yet: the map of customer locations (needs a maps package + API key, deferred with
+/// GPS).
 class RouteCallScheduleScreen extends StatefulWidget {
   const RouteCallScheduleScreen({super.key});
 
@@ -26,8 +28,11 @@ class RouteCallScheduleScreen extends StatefulWidget {
   State<RouteCallScheduleScreen> createState() => _RouteCallScheduleScreenState();
 }
 
+enum _StatusFilter { all, pending, done }
+
 class _RouteCallScheduleScreenState extends State<RouteCallScheduleScreen> {
   final _searchController = TextEditingController();
+  _StatusFilter _status = _StatusFilter.all;
 
   @override
   void initState() {
@@ -53,70 +58,122 @@ class _RouteCallScheduleScreenState extends State<RouteCallScheduleScreen> {
       ongoing: calls.calls.values.where((c) => c.status == CallStatus.ongoing).map((c) => c.customerNumber),
       done: calls.calls.values.where((c) => c.status == CallStatus.completed).map((c) => c.customerNumber),
     );
+    final visible = state.visible;
+    final doneCount = visible.where((c) => state.isDone(c.customerNumber)).length;
+    final shown = switch (_status) {
+      _StatusFilter.all => visible,
+      _StatusFilter.pending => visible.where((c) => !state.isDone(c.customerNumber)).toList(),
+      _StatusFilter.done => visible.where((c) => state.isDone(c.customerNumber)).toList(),
+    };
     return Column(
       children: [
-        const _OutboxBanner(),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Row(
+        PageHeader(
+          title: 'Route call schedule',
+          trailing: SizedBox(
+            width: 44,
+            height: 44,
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                  padding: EdgeInsets.zero, minimumSize: const Size(44, 44), foregroundColor: AppColors.primary,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+              onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('The customer map comes with GPS in a later milestone.'))),
+              child: const Icon(Icons.map_outlined, semanticLabel: 'Show map'),
+            ),
+          ),
+          bottom: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              DropdownButton<RouteCallFilter>(
-                key: const Key('scheduleFilter'),
-                value: state.filter,
-                underline: const SizedBox.shrink(),
-                items: const [
-                  DropdownMenuItem(value: RouteCallFilter.scheduled, child: Text('Scheduled')),
-                  DropdownMenuItem(value: RouteCallFilter.unscheduled, child: Text('Unscheduled')),
-                ],
-                onChanged: (value) {
-                  if (value != null) state.setFilter(value);
-                },
-              ),
-              const SizedBox(width: 12),
-              Expanded(
+              LabeledField(
+                label: 'Search outlet or customer code',
                 child: TextField(
                   key: const Key('customerSearch'),
                   controller: _searchController,
                   onChanged: state.setSearch,
                   textInputAction: TextInputAction.search,
                   decoration: const InputDecoration(
-                    hintText: 'Search customer',
-                    prefixIcon: Icon(Icons.search),
+                    hintText: 'e.g. store name or 1000002375',
+                    prefixIcon: Icon(Icons.search, color: AppColors.textSecondary),
                     isDense: true,
                   ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SegmentedButton<RouteCallFilter>(
+                key: const Key('scheduleFilter'),
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: RouteCallFilter.scheduled, label: Text('Scheduled')),
+                  ButtonSegment(value: RouteCallFilter.unscheduled, label: Text('Unscheduled')),
+                ],
+                selected: {state.filter},
+                onSelectionChanged: (v) => state.setFilter(v.first),
+              ),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    FilterPill(
+                        key: const Key('statusAll'),
+                        label: 'All ${visible.length}',
+                        selected: _status == _StatusFilter.all,
+                        onTap: () => setState(() => _status = _StatusFilter.all)),
+                    const SizedBox(width: 8),
+                    FilterPill(
+                        key: const Key('statusPending'),
+                        label: 'Pending ${visible.length - doneCount}',
+                        selected: _status == _StatusFilter.pending,
+                        onTap: () => setState(() => _status = _StatusFilter.pending)),
+                    const SizedBox(width: 8),
+                    FilterPill(
+                        key: const Key('statusDone'),
+                        label: 'Done $doneCount',
+                        selected: _status == _StatusFilter.done,
+                        onTap: () => setState(() => _status = _StatusFilter.done)),
+                  ],
                 ),
               ),
             ],
           ),
         ),
-        Expanded(child: _body(state)),
+        Expanded(child: _body(state, calls, visible, shown)),
       ],
     );
   }
 
-  Widget _body(RouteCallState state) {
-    final items = state.visible;
-    if (items.isEmpty) {
-      return const Center(child: Text('No Data', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)));
+  Widget _body(RouteCallState state, CallState calls, List<RouteCall> visible, List<RouteCall> shown) {
+    if (shown.isEmpty) {
+      return Center(child: Text('No customers', style: AppText.display(20, color: AppColors.textSecondary)));
     }
     return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-      itemCount: items.length + 1,
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+      itemCount: shown.length + 1,
       itemBuilder: (context, index) {
-        if (index == items.length) {
+        if (index == shown.length) {
           return Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Text('Displaying ${items.length} Customer',
-                textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800)),
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('Displaying ${shown.length} Customer', textAlign: TextAlign.center, style: AppText.caption),
           );
         }
-        final call = items[index];
-        return _RouteCallTile(
-          number: index + 1,
-          call: call,
-          done: state.isDone(call.customerNumber),
-          ongoing: state.isOngoing(call.customerNumber),
-          onTap: () => _openCustomer(call),
+        final call = shown[index];
+        // 01, 02, ... -- the RN app's numbering(), by position in the scheduled/unscheduled list.
+        final number = visible.indexOf(call) + 1;
+        final record = calls.record(call.customerNumber);
+        final (status, tone) = state.isOngoing(call.customerNumber)
+            ? ('In call', Tone.info)
+            : state.isDone(call.customerNumber)
+                ? (record != null && !record.hasOrder ? ('No order', Tone.warning) : ('Ordered', Tone.success))
+                : ('Pending', Tone.neutral);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _RouteCallTile(
+            number: number,
+            call: call,
+            status: status,
+            tone: tone,
+            onTap: () => _openCustomer(call),
+          ),
         );
       },
     );
@@ -124,106 +181,40 @@ class _RouteCallScheduleScreenState extends State<RouteCallScheduleScreen> {
 }
 
 class _RouteCallTile extends StatelessWidget {
-  const _RouteCallTile({required this.number, required this.call, required this.done, required this.ongoing, required this.onTap});
+  const _RouteCallTile({required this.number, required this.call, required this.status, required this.tone, required this.onTap});
 
   final int number;
   final RouteCall call;
-  final bool done;
-  final bool ongoing;
+  final String status;
+  final Tone tone;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final background = ongoing ? AppColors.orange : (done ? AppColors.green : AppColors.gray2);
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Material(
-        color: background,
-        borderRadius: BorderRadius.circular(5),
-        child: InkWell(
-          key: Key('routeCall-${call.customerNumber}'),
-          borderRadius: BorderRadius.circular(5),
-          onTap: onTap,
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 15),
-                margin: const EdgeInsets.symmetric(vertical: 5),
-                decoration: const BoxDecoration(border: Border(right: BorderSide(color: Color(0xFFE0E0E0), width: 2))),
-                // 01, 02, ... 10, 11 -- the RN app's numbering().
-                child: Text(number.toString().padLeft(2, '0'), style: const TextStyle(fontSize: 28, color: AppColors.grayFont)),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(call.outletName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.grayFont)),
-                      Text(call.ownerName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: AppColors.grayFont)),
-                      // The RN app repeats outlet_name on this line (a copy-paste slip); the
-                      // address is what the third line was evidently meant to show.
-                      Text(call.address,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 11, color: AppColors.grayFont)),
-                    ],
-                  ),
-                ),
-              ),
-              if (ongoing)
-                const Padding(
-                  padding: EdgeInsets.only(right: 8),
-                  child: Text('Call Ongoing', style: TextStyle(color: AppColors.grayFont, fontWeight: FontWeight.w600, fontSize: 9)),
-                )
-              else if (done)
-                const Padding(
-                  padding: EdgeInsets.only(right: 8),
-                  child: Text('Done', style: TextStyle(color: Colors.green, fontWeight: FontWeight.w600, fontSize: 12)),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Requests saved offline (orders, outlet inventory, end calls): how many are waiting, a Send now
-/// button, and any the server rejected.
-class _OutboxBanner extends StatelessWidget {
-  const _OutboxBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    final outbox = context.watch<Outbox>();
-    final failed = outbox.items.where((i) => i.failed).toList();
-    if (outbox.pendingCount == 0 && failed.isEmpty) return const SizedBox.shrink();
-    return Container(
-      width: double.infinity,
-      color: AppColors.orange.withAlpha(80),
-      padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    String text(String key) => (call.raw[key] ?? '').toString();
+    final meta = [call.customerNumber, text('credit_term'), text('channel_desc')].where((t) => t.isNotEmpty).join(' · ');
+    return SfaCard(
+      key: Key('routeCall-${call.customerNumber}'),
+      onTap: onTap,
+      child: Row(
         children: [
-          if (outbox.pendingCount > 0)
-            Row(
+          TagBadge(number.toString().padLeft(2, '0')),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: Text('${outbox.pendingCount} saved offline, waiting to be sent')),
-                TextButton(key: const Key('outboxSend'), onPressed: outbox.flush, child: const Text('Send now')),
+                Text(call.outletName,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 3),
+                Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption),
+                if (call.address.isNotEmpty)
+                  Text(call.address, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.small),
               ],
             ),
-          for (final item in failed)
-            Row(
-              children: [
-                Expanded(
-                  child: Text('${item.kind} not accepted: ${item.lastError ?? ''}',
-                      style: const TextStyle(color: AppColors.red2, fontSize: 12)),
-                ),
-                TextButton(onPressed: () => outbox.discard(item.id), child: const Text('Dismiss')),
-              ],
-            ),
+          ),
+          const SizedBox(width: 8),
+          StatusPill(status, tone: tone),
         ],
       ),
     );

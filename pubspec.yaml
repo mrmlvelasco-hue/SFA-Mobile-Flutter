@@ -4,7 +4,8 @@ publish_to: 'none'
 version: 0.1.0+1
 
 environment:
-  sdk: '>=3.3.0 <4.0.0'
+  # Dart 3.6 = Flutter 3.27, the first with CardThemeData / DialogThemeData (used by the theme).
+  sdk: '>=3.6.0 <4.0.0'
 
 dependencies:
   flutter:
@@ -25,3 +26,21 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  # Bundled so the app looks right offline (SIL Open Font License, see assets/fonts/*-OFL.txt).
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+    - family: SpaceGrotesk
+      fonts:
+        - asset: assets/fonts/SpaceGrotesk-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/SpaceGrotesk-Bold.ttf
+          weight: 700
