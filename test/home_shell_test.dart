@@ -9,6 +9,7 @@ import 'package:sfa_mobile/features/auth/auth_state.dart';
 import 'package:sfa_mobile/features/calls/call_state.dart';
 import 'package:sfa_mobile/features/dashboard/dashboard_state.dart';
 import 'package:sfa_mobile/features/home/home_shell.dart';
+import 'package:sfa_mobile/features/home/more_screen.dart';
 import 'package:sfa_mobile/features/master_data/master_data_state.dart';
 import 'package:sfa_mobile/features/route_calls/route_call_state.dart';
 
@@ -105,6 +106,9 @@ void main() {
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
     expect(find.text('Order Status'), findsOneWidget);
+    // Log out is at the end of the list, below the fold.
+    await tester.scrollUntilVisible(find.byKey(const Key('logout')), 200,
+        scrollable: find.descendant(of: find.byType(MoreScreen), matching: find.byType(Scrollable)));
     expect(find.byKey(const Key('logout')), findsOneWidget);
   });
 

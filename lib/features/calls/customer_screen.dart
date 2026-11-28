@@ -420,9 +420,11 @@ class _Activity extends StatelessWidget {
     return SfaCard(
       onTap: onTap,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-      child: SizedBox(
-        height: 70,
+      // At least 78 high (badge 36 + gap 8 + two lines of 12px text); grows with larger system fonts.
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 78),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Stack(
