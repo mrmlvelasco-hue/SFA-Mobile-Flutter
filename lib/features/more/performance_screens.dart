@@ -63,7 +63,8 @@ class RouteProductivityScreen extends StatelessWidget {
                           Row(
                             children: [
                               const Expanded(child: Text('KPI', style: AppText.section)),
-                              SizedBox(width: 84, child: Text('Today', textAlign: TextAlign.right, style: AppText.section)),
+                              const SizedBox(
+                                  width: 84, child: Text('Today', textAlign: TextAlign.right, style: AppText.section)),
                               SizedBox(
                                 width: 96,
                                 child: Text((before['call_date'] ?? 'Previous').toString().split(' ').first,

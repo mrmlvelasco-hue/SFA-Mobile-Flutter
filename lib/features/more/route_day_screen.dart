@@ -232,6 +232,7 @@ class _RouteDayScreenState extends State<RouteDayScreen> {
   Future<void> _endActivity(NonSalesEntry a) async {
     if (!await confirmDialog(context, 'Non-sales activity', 'End "${a.name}"?', ok: 'End activity')) return;
     if (!mounted) return;
+    final route = context.read<AuthState>().userRoutes;
     setState(() => _busy = true);
     final fix = await endOfCallFix(context);
     if (!mounted) return;
@@ -241,7 +242,6 @@ class _RouteDayScreenState extends State<RouteDayScreen> {
       ..endLat = fix?.lat
       ..endLng = fix?.lng;
     await _save();
-    final auth = context.read<AuthState>();
     await _send('Non-sales activity', '/api/v1/route/non-sales-activity', {
       'NonCD': a.code,
       'call_date': endRouteDate(now),
@@ -253,7 +253,7 @@ class _RouteDayScreenState extends State<RouteDayScreen> {
       'endtime': a.end,
       'Remarks_Desc': a.remarks,
       'Additional': '',
-      'Route_Number': auth.userRoutes.isNotEmpty ? auth.userRoutes.first : '',
+      'Route_Number': route.isNotEmpty ? route.first : '',
       'created_by_employee_id': _employeeId,
     });
     if (mounted) setState(() => _busy = false);

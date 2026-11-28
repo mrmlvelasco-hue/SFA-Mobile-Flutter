@@ -64,7 +64,7 @@ class OrderDetailsScreen extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (order != null) _row('Sent', order!.sentAt),
+                              if (order != null) _row('Sent at', order!.sentAt),
                               if (order?.batch != null) _row('Batch', order!.batch!),
                               _row('Call started', record.startTime),
                               _row('Call ended', record.endTime ?? 'Ongoing'),

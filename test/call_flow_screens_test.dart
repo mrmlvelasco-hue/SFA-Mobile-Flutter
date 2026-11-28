@@ -389,7 +389,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('displaySend')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('not met'), findsOneWidget); // one item unticked, no remark
+      expect(find.textContaining('Add a remark saying why'), findsOneWidget); // one item unticked, no remark
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('displayRemarks')), 'No tags yet');

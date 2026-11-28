@@ -53,7 +53,7 @@ class ProfileScreen extends StatelessWidget {
                     children: [
                       InfoRow('Device', (user?.deviceId ?? '').isEmpty ? '-' : user!.deviceId),
                       const InfoRow('App version', ApiConfig.appVersion),
-                      InfoRow('Server', ApiConfig.baseUrl),
+                      const InfoRow('Server', ApiConfig.baseUrl),
                       InfoRow('Data downloaded', md.downloadedAt == null ? '-' : md.downloadedAt!.toString().split('.').first),
                     ],
                   ),
