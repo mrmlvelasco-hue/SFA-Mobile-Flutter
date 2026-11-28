@@ -5,6 +5,25 @@ Flutter rewrite of the SFA sales-force-automation mobile app. The previous mobil
 backend contract, not a direct code port. It talks to the Python/FastAPI backend in the
 `SFA-API` repo's `/api/v1` routes.
 
+## All modules ported, multiple orders, product display, release APK (2026-11-28)
+
+- **Several sales orders per call** (as the old app): ORDER_MULTIPLE_PER_CALL (on) and
+  ORDER_MAX_PER_CALL (0 = no limit). Each order is listed on the call and in Orders.
+- **Product display** activity (DISPLAY_CHECK_ENABLED, off by default): the display standard for
+  the outlet's channel (reference photo + checklist, set up in the portal), shelf photos, checklist,
+  remarks. DISPLAY_CHECK_REQUIRED makes it required before End call. Reviewed in the portal.
+- **Call activities**: Payment collection (cash / check, applied to open invoices), Empties
+  pullout, Sales return (with reasons), Subsidiary ledger.
+- **Promos** on Discounts: free goods (choose the free SKU), amount / percentage discounts,
+  replacing or on top of the regular discount.
+- **More**: Route day (begin / end route, non-sales activities), Order status, DC inventory, Floor
+  stock, Route productivity (KPIs + COOB), Sales inquiries (MCS), My profile, Change password.
+  Screens that need the server show "Try again" when offline; everything that writes goes
+  through the outbox.
+- **Release APK for a real phone**: see `SFA-API/deploy/DEPLOY.md` section 5:
+
+      flutter build apk --release --dart-define=API_BASE_URL=https://<your server> --dart-define=APP_VERSION=1.0.0
+
 ## Order entry restyled, GPS required, Start call photo, no-order feedback (2026-11-28)
 
 - **Order entry** now follows the mockups from start to submit: **Sales order** (delivery details
@@ -183,11 +202,8 @@ To check the backend side of the order flow without the phone:
 
 ## Known gaps
 
-- **Forgot/change/reset password**: the backend has no mobile-facing routes for these yet
-  (`/api/v1/forgot-password`, `/reset-password`, `/change-password`,
-  `/reset-forgot-password` -- see the RN app's `src/services/authApi.js` for what the old
-  app called). The "Forgot password?" link currently opens a placeholder screen saying so.
-  These need to be added to `SFA-API` before the Flutter screens for them are worth building.
+- **Forgot password**: still no backend route (the PHP app never had one); the link explains
+  that an administrator resets it in the portal. Change password (signed in) works.
 - **Session restore uses the saved login response**: reopening the app the same day restores the
   user saved at login (there's no `/me` endpoint to re-fetch it). If the server rejects the token
   ("Unauthenticated."), the app returns to the login screen with "Your session has expired".
@@ -300,15 +316,10 @@ good model for the seed data).
     assets/fonts/      Inter + Space Grotesk (bundled, OFL)
     test/              widget + unit tests (see above)
 
-## Next milestones (planned, not started)
+## Next
 
-1. ~~Route Call Schedule~~ (2); ~~master data download, offline storage, Dashboard~~ (3);
-   ~~Customer Master Data, start/end call, Outlet Inventory, Order Management with signature~~ (4)
-2. Feedback (no-order end call), Empties Pullout step, promos in Misc Discount
-3. Begin Route / End Route + GPS / geofence
-4. Order Status, Payment Collection
-5. Sales Return, Subsidiary Ledger, DC Inventory / Floor Stock, Sales Inquiries, Route
-   Productivity, Non-Sales Activities
+All sections of the RN app are ported. Next: test on real phones against the VPS, then fix what
+the field finds.
 
 Each milestone should land as its own PR/commit with its own tests, same cadence as the
 backend work.
