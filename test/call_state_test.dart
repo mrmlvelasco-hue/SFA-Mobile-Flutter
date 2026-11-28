@@ -135,7 +135,48 @@ void main() {
     await state.submitOrder(routeCall: _routeCall, creditTerm: 'R030', signature: 'data:x', remarks: '');
     expect(state.record('C1')!.orderStatus, OrderStatus.failed);
     expect(state.record('C1')!.orderMessage, 'Out of Stock');
+    expect(state.record('C1')!.orders, isEmpty);
+    expect(state.record('C1')!.draft, isNotNull); // kept to fix and send again
     expect(outbox.pendingCount, 0);
+  });
+
+  test('several orders in one call (ORDER_MULTIPLE_PER_CALL)', () async {
+    final outbox = FakeOutbox();
+    final state = _state(outbox, InMemoryOfflineStore());
+    await state.startCall('C1');
+    expect(state.newOrderBlockedReason('C1', multipleAllowed: false, maxPerCall: 0), isNull); // the first
+    _draftOf(state);
+    await state.submitOrder(routeCall: _routeCall, creditTerm: 'R030', signature: 'data:x', remarks: '');
+    final r = state.record('C1')!;
+    expect(r.orders.length, 1);
+    expect(r.draft, isNull);
+    expect(state.newOrderBlockedReason('C1', multipleAllowed: false, maxPerCall: 0), isNotNull);
+    expect(state.newOrderBlockedReason('C1', multipleAllowed: true, maxPerCall: 1), isNotNull);
+    expect(state.newOrderBlockedReason('C1', multipleAllowed: true, maxPerCall: 0), isNull);
+
+    final second = _draftOf(state);
+    expect(second.lines.length, 1); // a fresh draft, not the sent one
+    await state.submitOrder(routeCall: _routeCall, creditTerm: 'R030', signature: 'data:y', remarks: '');
+    expect(r.orders.length, 2);
+    expect(r.ordersTotal, (196 * 2 - 18) * 2);
+    expect(outbox.posted, ['/api/v1/order/submit', '/api/v1/order/submit']);
+    expect(outbox.bodies[0]['mobile_order_id'], isNot(outbox.bodies[1]['mobile_order_id']));
+  });
+
+  test('a call saved by the earlier version (one order) is read as one sent order', () async {
+    final rec = CallRecord.fromJson({
+      'customer_number': 'C1',
+      'status': 'completed',
+      'start_time': '2026-11-19 09:30:00',
+      'draft': {'lines': []},
+      'order_status': 'submitted',
+      'order_message': 'Order submitted.',
+      'batch': 'b1',
+    });
+    expect(rec.orders.length, 1);
+    expect(rec.draft, isNull);
+    expect(rec.batch, 'b1');
+    expect(rec.orderStatus, OrderStatus.submitted);
   });
 
   test('ending a call without an order sends nothing', () async {

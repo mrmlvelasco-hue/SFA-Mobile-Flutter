@@ -55,10 +55,26 @@ class AppParameters {
   /// The app needs location on and allowed the whole time it runs (blocking screen otherwise).
   bool get gpsRequired => _bool('LOCATION_GPS_REQUIRED', true);
 
-  /// Start call asks for a photo of the outlet first.
   /// ORDER_CREDIT_CHECK_ENABLED: credit customers are checked against credit balance / Allowed OCL.
   bool get creditCheckEnabled => _bool('ORDER_CREDIT_CHECK_ENABLED', true);
 
+  /// ORDER_MULTIPLE_PER_CALL: more than one sales order can be created in one call (old app: yes).
+  bool get multipleOrdersPerCall => _bool('ORDER_MULTIPLE_PER_CALL', true);
+
+  /// ORDER_MAX_PER_CALL: the most orders in one call (0 = no limit).
+  int get maxOrdersPerCall => _int('ORDER_MAX_PER_CALL', 0).clamp(0, 99).toInt();
+
+  /// DISPLAY_CHECK_ENABLED: the Product display activity (photos of the shelf vs the standard).
+  bool get displayCheckEnabled => _bool('DISPLAY_CHECK_ENABLED', false);
+
+  /// DISPLAY_CHECK_REQUIRED: End call needs the product display check done first.
+  bool get displayCheckRequired => _bool('DISPLAY_CHECK_REQUIRED', false);
+
+  int get displayCheckMinPhotos => _int('DISPLAY_CHECK_MIN_PHOTOS', 1).clamp(1, 10).toInt();
+
+  int get displayCheckMaxPhotos => _int('DISPLAY_CHECK_MAX_PHOTOS', 3).clamp(1, 10).toInt();
+
+  /// Start call asks for a photo of the outlet first.
   bool get startCallPhotoRequired => _bool('START_CALL_PHOTO_REQUIRED', true);
 
   int get startCallPhotoMaxSizePx => _int('START_CALL_PHOTO_MAX_SIZE_PX', 1280).clamp(480, 2560).toInt();

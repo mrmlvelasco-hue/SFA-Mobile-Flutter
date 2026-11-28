@@ -30,8 +30,16 @@ class OrdersScreen extends StatelessWidget {
       return null;
     }
 
-    final mine = calls.calls.values.where((r) => r.orderStatus != OrderStatus.none || (r.draft?.lines.isNotEmpty ?? false)).toList();
-    final total = mine.where((r) => r.hasOrder).fold<num>(0, (s, r) => s + (r.draft?.totalEstimated ?? 0));
+    // One tile per sent order, plus orders still being taken (or refused by the server).
+    final entries = <_Entry>[];
+    for (final r in calls.calls.values) {
+      for (var i = 0; i < r.orders.length; i++) {
+        entries.add(_Entry(r, r.orders[i], i + 1));
+      }
+      if (r.draftError != null || (r.draft?.lines.isNotEmpty ?? false)) entries.add(_Entry(r, null, null));
+    }
+    final sent = entries.where((e) => e.order != null).toList();
+    final total = sent.fold<num>(0, (s, e) => s + e.order!.draft.totalEstimated);
     final earlier = routes.calls
         .where((c) => routes.isDone(c.customerNumber) && !calls.calls.containsKey(c.customerNumber))
         .toList();
@@ -40,18 +48,18 @@ class OrdersScreen extends StatelessWidget {
       children: [
         PageHeader(
           title: 'Orders',
-          subtitle: "Today's orders · ${mine.where((r) => r.hasOrder).length} taken · ₱ ${numberWithDecimals(total)}",
+          subtitle: "Today's orders · ${sent.length} taken · ₱ ${numberWithDecimals(total)}",
         ),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
             children: [
-              if (mine.isEmpty && earlier.isEmpty)
+              if (entries.isEmpty && earlier.isEmpty)
                 const SfaCard(
                   child: Text('No orders yet today. Start a call from Route to take one.', style: AppText.caption),
                 ),
-              for (final r in mine) ...[
-                _OrderTile(record: r, call: callOf(r.customerNumber)),
+              for (final e in entries) ...[
+                _OrderTile(entry: e, call: callOf(e.record.customerNumber)),
                 const SizedBox(height: 10),
               ],
               if (earlier.isNotEmpty) ...[
@@ -81,15 +89,28 @@ class OrdersScreen extends StatelessWidget {
   }
 }
 
-class _OrderTile extends StatelessWidget {
-  const _OrderTile({required this.record, required this.call});
+class _Entry {
+  _Entry(this.record, this.order, this.number);
   final CallRecord record;
+
+  /// null: the order being taken in [record].
+  final SalesOrder? order;
+  final int? number;
+}
+
+class _OrderTile extends StatelessWidget {
+  const _OrderTile({required this.entry, required this.call});
+  final _Entry entry;
   final RouteCall? call;
 
   @override
   Widget build(BuildContext context) {
-    final draft = record.draft;
-    final (status, tone) = switch (record.orderStatus) {
+    final record = entry.record;
+    final order = entry.order;
+    final draft = order?.draft ?? record.draft;
+    final orderStatus = order?.status ?? (record.draftError != null ? OrderStatus.failed : OrderStatus.none);
+    final message = order?.message ?? record.draftError;
+    final (status, tone) = switch (orderStatus) {
       OrderStatus.submitted => ('Sent', Tone.success),
       OrderStatus.queued => ('Waiting to sync', Tone.warning),
       OrderStatus.failed => ('Not accepted', Tone.danger),
@@ -101,21 +122,20 @@ class _OrderTile extends StatelessWidget {
       '$cases cs · ${lines.length} SKU${lines.length == 1 ? '' : 's'}',
       if (draft?.deliveryDate != null) '${draft!.orderType.label} ${DateFormat('EEE, d MMM').format(draft.deliveryDate!)}',
     ].join(' · ');
+    final name = call?.outletName ?? record.customerNumber;
+    final title = record.orders.length > 1 && entry.number != null ? '$name · Order ${entry.number}' : name;
     return SfaCard(
-      key: Key('order-${record.customerNumber}'),
-      onTap: () => record.hasOrder || record.orderStatus == OrderStatus.failed
+      key: Key(order == null ? 'order-${record.customerNumber}-draft' : 'order-${record.customerNumber}-${entry.number}'),
+      onTap: () => order != null || record.draftError != null
           ? pushCallScreen(context,
-              OrderDetailsScreen(record: record, outletName: call?.outletName ?? record.customerNumber))
+              OrderDetailsScreen(record: record, order: order, number: entry.number, outletName: name))
           : (call == null ? null : pushCallScreen(context, CustomerScreen(call: call!), name: customerRouteName)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Expanded(
-                child: Text(call?.outletName ?? record.customerNumber,
-                    style: AppText.strong, maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
+              Expanded(child: Text(title, style: AppText.strong, maxLines: 1, overflow: TextOverflow.ellipsis)),
               const SizedBox(width: 8),
               StatusPill(status, tone: tone),
             ],
@@ -127,9 +147,9 @@ class _OrderTile extends StatelessWidget {
               Text('₱ ${numberWithDecimals(draft?.totalEstimated ?? 0)}', style: AppText.display(15)),
             ],
           ),
-          if (record.orderStatus == OrderStatus.failed && (record.orderMessage ?? '').isNotEmpty) ...[
+          if (orderStatus == OrderStatus.failed && (message ?? '').isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(record.orderMessage!, style: AppText.caption.copyWith(color: Tone.danger.foreground)),
+            Text(message!, style: AppText.caption.copyWith(color: Tone.danger.foreground)),
           ],
         ],
       ),

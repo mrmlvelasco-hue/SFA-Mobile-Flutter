@@ -54,7 +54,8 @@ class _SignatureScreenState extends State<SignatureScreen> {
     setState(() => _sending = false);
     final record = calls.record(widget.ctx.customerNumber);
     if (result.queued || result.envelope.isSuccess) {
-      await messageDialog(context, result.queued ? 'Order Saved' : 'Order Submitted', record?.orderMessage ?? '');
+      await messageDialog(context, result.queued ? 'Order Saved' : 'Order Submitted',
+          (record == null || record.orders.isEmpty) ? '' : (record.orders.last.message ?? ''));
       if (mounted) Navigator.of(context).popUntil((r) => r.settings.name == customerRouteName || r.isFirst);
     } else {
       await messageDialog(context, 'Order Not Accepted', result.envelope.message);

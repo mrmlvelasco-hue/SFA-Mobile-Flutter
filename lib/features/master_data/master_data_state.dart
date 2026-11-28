@@ -7,6 +7,7 @@ import '../../core/formatting.dart';
 import '../../core/offline_store.dart';
 import '../../core/safe_notifier.dart';
 import '../auth/auth_state.dart';
+import '../calls/display_standard.dart';
 import '../calls/sku_catalog.dart';
 import 'master_data_repository.dart';
 
@@ -67,6 +68,9 @@ class MasterDataState extends ChangeNotifier with SafeNotifier {
   /// The backend's system parameters (map tiles, geofence, GPS rules) -- defaults until fetched.
   AppParameters parameters = AppParameters.defaults;
 
+  /// Product display standards (fetched only with DISPLAY_CHECK_ENABLED on).
+  List<DisplayStandard> displayStandards = const [];
+
   bool get isReady => status == MasterDataStatus.ready;
 
   /// Uses today's saved download if there is one for this user, otherwise downloads.
@@ -91,6 +95,7 @@ class MasterDataState extends ChangeNotifier with SafeNotifier {
           ? Map<String, dynamic>.from(stock['offices'] as Map)
           : const {};
       await _restoreParameters();
+      await _restoreDisplayStandards();
       status = MasterDataStatus.ready;
       notifyListeners();
       return;
@@ -129,6 +134,11 @@ class MasterDataState extends ChangeNotifier with SafeNotifier {
       step = 'Settings';
       notifyListeners();
       await refreshParameters(); // also not one of the 16 steps; keeps the saved / default values on failure
+      if (parameters.displayCheckEnabled) {
+        step = 'Display standards';
+        notifyListeners();
+        await refreshDisplayStandards();
+      }
       progress = 1;
       status = MasterDataStatus.ready;
       notifyListeners();
@@ -205,6 +215,34 @@ class MasterDataState extends ChangeNotifier with SafeNotifier {
       }
     } catch (_) {}
     await _restoreParameters();
+    notifyListeners();
+  }
+
+  Future<void> _restoreDisplayStandards() async {
+    final saved = await _store.read(OfflineDocs.displayStandards);
+    final list = saved?['standards'];
+    displayStandards = list is List
+        ? list.whereType<Map>().map((m) => DisplayStandard.fromJson(Map<String, dynamic>.from(m))).toList()
+        : const [];
+  }
+
+  /// GET display-standards; saved for offline use. A failure keeps what the phone already has.
+  Future<void> refreshDisplayStandards() async {
+    try {
+      final result = await _repository.get('/api/v1/display-standards', const {});
+      final list = result.data is Map ? (result.data as Map)['standards'] : null;
+      if (result.isSuccess && list is List) {
+        displayStandards =
+            list.whereType<Map>().map((m) => DisplayStandard.fromJson(Map<String, dynamic>.from(m))).toList();
+        await _store.write(OfflineDocs.displayStandards, {
+          'fetched_at': _clock().toIso8601String(),
+          'standards': [for (final s in displayStandards) s.toJson()],
+        });
+        notifyListeners();
+        return;
+      }
+    } catch (_) {}
+    await _restoreDisplayStandards();
     notifyListeners();
   }
 

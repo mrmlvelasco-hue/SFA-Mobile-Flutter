@@ -9,6 +9,7 @@ import 'package:sfa_mobile/core/outbox.dart';
 import 'package:sfa_mobile/features/calls/call_navigation.dart';
 import 'package:sfa_mobile/features/calls/call_state.dart';
 import 'package:sfa_mobile/features/calls/customer_screen.dart';
+import 'package:sfa_mobile/features/calls/display_standard.dart';
 import 'package:sfa_mobile/features/calls/order_details_screen.dart';
 import 'package:sfa_mobile/features/calls/order_draft.dart';
 import 'package:sfa_mobile/features/calls/signature_screen.dart';
@@ -33,6 +34,8 @@ Map<String, dynamic> _call(String status, {double? geoLat, double? geoLng}) => {
       'credit_balance': 792347.0,
       'account_status_desc': status,
       'delivering_plant': '2130',
+      'channel': '016',
+      'channel_desc': 'Sari-Sari Store',
     };
 
 Map<String, dynamic> _data() => {
@@ -64,7 +67,8 @@ Future<(CallState, FakeOutbox)> _pump(WidgetTester tester, String accountStatus,
     double? geoLat,
     double? geoLng,
     FakeLocationService? location,
-    FakePhotoService? photos}) async {
+    FakePhotoService? photos,
+    List<DisplayStandard> standards = const []}) async {
   LocationService.instance = location ?? FakeLocationService();
   PhotoService.instance = photos ?? FakePhotoService();
   tester.view.physicalSize = const Size(1080, 2400);
@@ -75,6 +79,7 @@ Future<(CallState, FakeOutbox)> _pump(WidgetTester tester, String accountStatus,
     ..data = _data()
     // The photo step is tested on its own below; the other tests skip it.
     ..parameters = AppParameters({'START_CALL_PHOTO_REQUIRED': false, ...parameters})
+    ..displayStandards = standards
     ..dcInventory = {
       '2130': [
         {'sales_office': '2130', 'sku_desc': 'Cola 8oz', 'net_inventory': '40'}
@@ -306,19 +311,26 @@ void main() {
       endTime: '2026-11-28 09:20:00',
       isInsideGeo: true,
       deviationM: 44.48,
-      draft: OrderDraft(
-        shipToAddress: 'ALABANG ZAPOTE RD.',
-        distributionCenter: '2130',
-        deliveryDate: DateTime(2026, 11, 30),
-        lines: [
-          OrderLine(sapNumber: 'M1', description: 'Cola 8oz', unit: 'CS', wsp: 196, discountTotal: -9,
-              pickupDiscount: 0, netInventory: 40, quantity: 2),
-        ],
-      ),
-      orderStatus: OrderStatus.submitted,
-      orderMessage: 'Order submitted. SAP: STUBBED',
+      orders: [
+        SalesOrder(
+          id: 'm1',
+          sentAt: '2026-11-28 09:15:00',
+          status: OrderStatus.submitted,
+          message: 'Order submitted. SAP: STUBBED',
+          draft: OrderDraft(
+            shipToAddress: 'ALABANG ZAPOTE RD.',
+            distributionCenter: '2130',
+            deliveryDate: DateTime(2026, 11, 30),
+            lines: [
+              OrderLine(sapNumber: 'M1', description: 'Cola 8oz', unit: 'CS', wsp: 196, discountTotal: -9,
+                  pickupDiscount: 0, netInventory: 40, quantity: 2),
+            ],
+          ),
+        ),
+      ],
     );
-    await tester.pumpWidget(MaterialApp(home: OrderDetailsScreen(record: record, outletName: 'UPHR - LAS PINAS')));
+    await tester.pumpWidget(MaterialApp(
+        home: OrderDetailsScreen(record: record, order: record.orders.single, number: 1, outletName: 'UPHR - LAS PINAS')));
     await tester.pumpAndSettle();
     expect(find.text('Order details'), findsOneWidget);
     expect(find.text('Sent'), findsOneWidget);
@@ -327,5 +339,76 @@ void main() {
     expect(tester.widget<Text>(find.byKey(const Key('summaryTotal'))).data, '₱ 374.00');
     await tester.scrollUntilVisible(find.text('Inside · 44 m'), 200);
     expect(find.text('Inside · 44 m'), findsOneWidget);
+  });
+
+  group('Product display', () {
+    final standards = [
+      DisplayStandard(id: 9, name: 'All channels', checklist: const ['Clean']),
+      DisplayStandard(
+          id: 7, name: 'Sari-sari cooler', channel: '016', checklist: const ['Pepsi at eye level', 'Price tag visible']),
+    ];
+    const on = {'DISPLAY_CHECK_ENABLED': true, 'DISPLAY_CHECK_REQUIRED': true};
+
+    test('the standard is picked by channel, then the all-channels one', () {
+      expect(displayStandardFor(standards, {'channel': '016'})!.id, 7);
+      expect(displayStandardFor(standards, {'channel': '022'})!.id, 9);
+      expect(displayStandardFor(standards, {'channel_desc': 'x'})!.id, 9);
+      expect(displayStandardFor(const [], {'channel': '016'}), isNull);
+    });
+
+    testWidgets('off by default: no Product display activity', (tester) async {
+      await _pump(tester, 'Active', standards: standards);
+      await tester.tap(find.byKey(const Key('startCall')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('menuProductDisplay')), findsNothing);
+    });
+
+    testWidgets('required before End call; photos + checklist are sent', (tester) async {
+      final (calls, outbox) = await _pump(tester, 'Active', parameters: on, standards: standards);
+      await tester.tap(find.byKey(const Key('startCall')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('endCall')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Product display check first'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('menuProductDisplay')));
+      await tester.pumpAndSettle();
+      expect(find.text('Standard: Sari-sari cooler'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('displaySend')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('at least 1 photo'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('displayTakePhoto')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('displayPhoto-0')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('displayItem-Pepsi at eye level')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('displaySend')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('not met'), findsOneWidget); // one item unticked, no remark
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('displayRemarks')), 'No tags yet');
+      await tester.tap(find.byKey(const Key('displaySend')));
+      await tester.pumpAndSettle();
+
+      expect(outbox.posted, ['/api/v1/route/display-check']);
+      final body = outbox.bodies.single;
+      expect(body['standard_id'], 7);
+      expect(body['customer_number'], 'C1');
+      expect((body['photos'] as List).length, 1);
+      expect(body['answers'], [
+        {'item': 'Pepsi at eye level', 'ok': true},
+        {'item': 'Price tag visible', 'ok': false},
+      ]);
+      expect(body['remarks'], 'No tags yet');
+      expect(calls.record('C1')!.displayCheckDone, isTrue);
+      expect(calls.record('C1')!.displayScore, 50);
+      expect(calls.canCancel('C1'), isFalse);
+    });
   });
 }

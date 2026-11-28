@@ -42,6 +42,9 @@ class OfflineDocs {
 
   /// The backend's system parameters (map, geofence, GPS rules). The last fetched copy is kept.
   static const systemParameters = 'system_parameters';
+
+  /// Product display standards (DISPLAY_CHECK_ENABLED), with their reference photos.
+  static const displayStandards = 'display_standards';
 }
 
 class FileOfflineStore implements OfflineStore {

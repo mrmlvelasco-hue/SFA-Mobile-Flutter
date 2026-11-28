@@ -15,6 +15,8 @@ import '../route_calls/route_call.dart';
 import 'call_navigation.dart';
 import 'call_rules.dart';
 import 'call_state.dart';
+import 'display_check_screen.dart';
+import 'display_standard.dart';
 import 'feedback_screen.dart';
 import 'order_details_screen.dart';
 import 'start_call_photo_screen.dart';
@@ -99,19 +101,32 @@ class CustomerScreen extends StatelessWidget {
                   const SizedBox(height: 10),
                   _Activities(ctx: ctx, onOrders: () => _openOrders(context, ctx, calls)),
                 ],
-                if (record != null && record.orderStatus != OrderStatus.none) ...[
-                  const SizedBox(height: 12),
-                  _OrderStatusBanner(record: record),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      key: const Key('viewOrder'),
-                      onPressed: () => pushCallScreen(
-                          context, OrderDetailsScreen(record: record, outletName: call.outletName)),
-                      icon: const Icon(Icons.receipt_long_outlined, size: 18),
-                      label: const Text('View order'),
+                if (record != null && (record.hasOrder || record.draftError != null)) ...[
+                  const SizedBox(height: 16),
+                  Text(record.orders.length > 1 ? 'Sales orders (${record.orders.length})' : 'Sales order',
+                      style: AppText.section),
+                  const SizedBox(height: 10),
+                  if (record.draftError != null) ...[
+                    _OrderStatusBanner(
+                      tone: Tone.danger,
+                      icon: Icons.error_outline,
+                      title: 'Order not accepted -- open Sales order to fix and send again',
+                      message: record.draftError,
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                  ],
+                  for (var i = 0; i < record.orders.length; i++) ...[
+                    _OrderStatusBanner.forOrder(
+                      record.orders[i],
+                      number: record.orders.length > 1 ? i + 1 : null,
+                      key: Key(i == record.orders.length - 1 ? 'viewOrder' : 'viewOrder-$i'),
+                      onTap: () => pushCallScreen(
+                          context,
+                          OrderDetailsScreen(
+                              record: record, order: record.orders[i], number: i + 1, outletName: call.outletName)),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                 ],
               ],
             ),
@@ -212,10 +227,22 @@ class CustomerScreen extends StatelessWidget {
   }
 
   Future<void> _openOrders(BuildContext context, CallContext ctx, CallState calls) async {
+    final params = context.read<MasterDataState>().parameters;
     final record = calls.record(ctx.customerNumber);
-    if (record != null && record.hasOrder) {
-      await messageDialog(context, 'Sales order', 'An order was already sent for this call.');
+    final blocked = calls.newOrderBlockedReason(ctx.customerNumber,
+        multipleAllowed: params.multipleOrdersPerCall, maxPerCall: params.maxOrdersPerCall);
+    if (blocked != null) {
+      await messageDialog(context, 'Sales order', blocked);
       return;
+    }
+    if (record != null && record.hasOrder && record.draft == null) {
+      final n = record.orders.length;
+      if (!await confirmDialog(context, 'New sales order',
+          'This call already has $n sales order${n == 1 ? '' : 's'}. Create another one?',
+          ok: 'Create order')) {
+        return;
+      }
+      if (!context.mounted) return;
     }
     if (outletInventoryRequired(ctx.raw) && !calls.outletInventoryDoneToday(ctx.customerNumber)) {
       await messageDialog(context, 'Outlet Inventory', 'Please do the Outlet Inventory first before adding orders.');
@@ -233,6 +260,16 @@ class CustomerScreen extends StatelessWidget {
 
   Future<void> _end(BuildContext context, CallContext ctx, CallState calls) async {
     final record = calls.record(ctx.customerNumber);
+    final masterData = context.read<MasterDataState>();
+    final params = masterData.parameters;
+    if (params.displayCheckEnabled &&
+        params.displayCheckRequired &&
+        displayStandardFor(masterData.displayStandards, ctx.raw) != null &&
+        !(record?.displayCheckDone ?? false)) {
+      await messageDialog(context, 'End call', 'Please do the Product display check first (photos of the display).');
+      return;
+    }
+    if (!context.mounted) return;
     final withOrder = record?.hasOrder ?? false;
     if (!withOrder) {
       // As in the RN app: no order -> the no-order feedback, which ends the call.
@@ -531,11 +568,16 @@ class _Activities extends StatelessWidget {
           builder: (_) => ComingSoonScreen(title: title, note: 'Not ported from the React Native app yet.'),
         ));
     final inventoryDone = calls.outletInventoryDoneToday(ctx.customerNumber);
-    final hasOrder = calls.record(ctx.customerNumber)?.hasOrder ?? false;
+    final record = calls.record(ctx.customerNumber);
+    final orderCount = record?.orders.length ?? 0;
     final tiles = <_Activity>[
-      _Activity('SO', 'Sales order', onOrders, key: const Key('menuOrderManagement'), done: hasOrder),
+      _Activity('SO', orderCount > 1 ? 'Sales order ($orderCount)' : 'Sales order', onOrders,
+          key: const Key('menuOrderManagement'), done: orderCount > 0),
       _Activity('OI', 'Outlet inventory', () => pushCallScreen(context, OutletInventoryScreen(ctx: ctx)),
           key: const Key('menuOutletInventory'), done: inventoryDone),
+      if (context.watch<MasterDataState>().parameters.displayCheckEnabled)
+        _Activity('PD', 'Product display', () => _openDisplay(context, ctx, record),
+            key: const Key('menuProductDisplay'), done: record?.displayCheckDone ?? false),
       _Activity('PC', 'Payment collection', () => soon('Payment Collection')),
       _Activity('EP', 'Empties pullout', () => soon('Empties Pullout')),
       _Activity('SR', 'Sales return', () => soon('Sales Return')),
@@ -557,6 +599,16 @@ class _Activities extends StatelessWidget {
       ],
     );
   }
+}
+
+Future<void> _openDisplay(BuildContext context, CallContext ctx, CallRecord? record) async {
+  if (record?.displayCheckDone ?? false) {
+    final score = record!.displayScore;
+    await messageDialog(context, 'Product display',
+        'The display check was sent${score == null ? '' : ' (checklist ${score.round()}%)'}. It is reviewed in the portal.');
+    return;
+  }
+  await pushCallScreen<bool>(context, DisplayCheckScreen(ctx: ctx));
 }
 
 class _Activity extends StatelessWidget {
@@ -603,37 +655,53 @@ class _Activity extends StatelessWidget {
 }
 
 class _OrderStatusBanner extends StatelessWidget {
-  const _OrderStatusBanner({required this.record});
-  final CallRecord record;
+  const _OrderStatusBanner({super.key, required this.tone, required this.icon, required this.title, this.message, this.onTap});
+
+  factory _OrderStatusBanner.forOrder(SalesOrder order, {Key? key, int? number, VoidCallback? onTap}) {
+    final label = number == null ? 'Order' : 'Order $number';
+    final total = '₱ ${numberWithDecimals(order.draft.totalEstimated)}';
+    final (tone, icon, title) = switch (order.status) {
+      OrderStatus.queued => (Tone.warning, Icons.schedule, '$label saved, waiting for connection · $total'),
+      OrderStatus.failed => (Tone.danger, Icons.error_outline, '$label not accepted'),
+      _ => (Tone.success, Icons.check_circle_outline, '$label sent · $total'),
+    };
+    return _OrderStatusBanner(key: key, tone: tone, icon: icon, title: title, message: order.message, onTap: onTap);
+  }
+
+  final Tone tone;
+  final IconData icon;
+  final String title;
+  final String? message;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final total = record.draft?.totalEstimated ?? 0;
-    final (tone, icon, title) = switch (record.orderStatus) {
-      OrderStatus.submitted => (Tone.success, Icons.check_circle_outline, 'Order sent · ₱ ${numberWithDecimals(total)}'),
-      OrderStatus.queued =>
-        (Tone.warning, Icons.schedule, 'Order saved, waiting for connection · ₱ ${numberWithDecimals(total)}'),
-      _ => (Tone.danger, Icons.error_outline, 'Order not accepted'),
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(color: tone.background, borderRadius: BorderRadius.circular(12)),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 20, color: tone.foreground),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tone.foreground)),
-                if ((record.orderMessage ?? '').isNotEmpty)
-                  Text(record.orderMessage!, style: TextStyle(fontSize: 12, color: tone.foreground)),
-              ],
-            ),
+    return Material(
+      color: tone.background,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 20, color: tone.foreground),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tone.foreground)),
+                    if ((message ?? '').isNotEmpty) Text(message!, style: TextStyle(fontSize: 12, color: tone.foreground)),
+                  ],
+                ),
+              ),
+              if (onTap != null) Icon(Icons.chevron_right, size: 20, color: tone.foreground),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

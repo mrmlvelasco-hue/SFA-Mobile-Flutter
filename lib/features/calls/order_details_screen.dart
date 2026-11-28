@@ -11,14 +11,22 @@ import 'order_summary_view.dart';
 /// Order details -- an order taken on this phone, read-only: its status (sent / waiting /
 /// not accepted), delivery details, items and amounts, and the call it was taken in.
 class OrderDetailsScreen extends StatelessWidget {
-  const OrderDetailsScreen({super.key, required this.record, required this.outletName});
+  const OrderDetailsScreen({super.key, required this.record, required this.outletName, this.order, this.number});
   final CallRecord record;
   final String outletName;
 
+  /// The sent order to show; null shows the order being taken (e.g. one the server refused).
+  final SalesOrder? order;
+
+  /// 1-based number of [order] in the call (shown when the call has more than one).
+  final int? number;
+
   @override
   Widget build(BuildContext context) {
-    final draft = record.draft;
-    final (status, tone) = switch (record.orderStatus) {
+    final draft = order?.draft ?? record.draft;
+    final message = order != null ? order!.message : record.draftError;
+    final orderStatus = order?.status ?? (record.draftError != null ? OrderStatus.failed : OrderStatus.none);
+    final (status, tone) = switch (orderStatus) {
       OrderStatus.submitted => ('Sent', Tone.success),
       OrderStatus.queued => ('Waiting to sync', Tone.warning),
       OrderStatus.failed => ('Not accepted', Tone.danger),
@@ -30,7 +38,7 @@ class OrderDetailsScreen extends StatelessWidget {
       body: Column(
         children: [
           PageHeader(
-            title: 'Order details',
+            title: number != null && record.orders.length > 1 ? 'Order $number of ${record.orders.length}' : 'Order details',
             subtitle: '$outletName · ${record.customerNumber}',
             onBack: () => Navigator.of(context).maybePop(),
             trailing: StatusPill(status, tone: tone),
@@ -40,12 +48,12 @@ class OrderDetailsScreen extends StatelessWidget {
                 ? const Center(child: Text('No order was taken in this call.', style: AppText.caption))
                 : OrderSummaryBody(
                     draft: draft,
-                    header: (record.orderMessage ?? '').isEmpty
+                    header: (message ?? '').isEmpty
                         ? null
                         : NoteBanner(
                             icon: tone == Tone.success ? Icons.check_circle_outline : Icons.info_outline,
                             tone: tone == Tone.success ? Tone.success : (tone == Tone.danger ? Tone.danger : Tone.warning),
-                            text: record.orderMessage!,
+                            text: message!,
                           ),
                     footer: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -56,8 +64,10 @@ class OrderDetailsScreen extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              _row('Started', record.startTime),
-                              _row('Ended', record.endTime ?? 'Ongoing'),
+                              if (order != null) _row('Sent', order!.sentAt),
+                              if (order?.batch != null) _row('Batch', order!.batch!),
+                              _row('Call started', record.startTime),
+                              _row('Call ended', record.endTime ?? 'Ongoing'),
                               _row(
                                 'Geofence',
                                 record.isInsideGeo == null
