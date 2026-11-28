@@ -166,7 +166,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               const Spacer(),
                               const SizedBox(height: 20),
-                              Text('App version ${ApiConfig.appVersion}', style: AppText.caption),
+                              const Text('App version ${ApiConfig.appVersion}', style: AppText.caption),
                             ],
                           ),
                         ),

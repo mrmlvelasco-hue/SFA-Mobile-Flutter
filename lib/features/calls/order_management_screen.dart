@@ -134,7 +134,7 @@ class _OrderManagementScreenState extends State<OrderManagementScreen> {
           DropdownButtonFormField<String>(
             key: const Key('shipTo'),
             isExpanded: true,
-            value: currentShipTo,
+            initialValue: currentShipTo,
             decoration: const InputDecoration(labelText: 'Ship To'),
             items: [
               for (final s in _shipTos)
@@ -151,7 +151,7 @@ class _OrderManagementScreenState extends State<OrderManagementScreen> {
           DropdownButtonFormField<String>(
             key: const Key('distributionCenter'),
             isExpanded: true,
-            value: officeIds.contains(_draft.distributionCenter) ? _draft.distributionCenter : null,
+            initialValue: officeIds.contains(_draft.distributionCenter) ? _draft.distributionCenter : null,
             decoration: const InputDecoration(labelText: 'Distribution Center'),
             items: [
               for (final o in _offices)

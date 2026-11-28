@@ -89,7 +89,7 @@ class MoreScreen extends StatelessWidget {
                 },
               ),
               const SizedBox(height: 16),
-              Text('App version ${ApiConfig.appVersion}', textAlign: TextAlign.center, style: AppText.caption),
+              const Text('App version ${ApiConfig.appVersion}', textAlign: TextAlign.center, style: AppText.caption),
             ],
           ),
         ),

@@ -110,7 +110,7 @@ class _MiscDiscountScreenState extends State<MiscDiscountScreen> {
             DropdownButtonFormField<String>(
               key: const Key('rebateCode'),
               isExpanded: true,
-              value: _draft.rebateCode.isEmpty ? null : _draft.rebateCode,
+              initialValue: _draft.rebateCode.isEmpty ? null : _draft.rebateCode,
               decoration: const InputDecoration(labelText: 'Rebate'),
               items: [
                 for (final r in _rebates)
