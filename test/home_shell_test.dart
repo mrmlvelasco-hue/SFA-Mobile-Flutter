@@ -105,7 +105,7 @@ void main() {
 
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
-    expect(find.text('Order Status'), findsOneWidget);
+    expect(find.text('Order status'), findsOneWidget);
     // Log out is at the end of the list, below the fold.
     await tester.scrollUntilVisible(find.byKey(const Key('logout')), 200,
         scrollable: find.descendant(of: find.byType(MoreScreen), matching: find.byType(Scrollable)));

@@ -115,7 +115,7 @@ class _OutletInventoryScreenState extends State<OutletInventoryScreen> {
     final picked = await showModalBottomSheet<Map>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _SkuPicker(choices: choices),
+      builder: (_) => SkuPicker(choices: choices),
     );
     if (picked == null) return;
     setState(() {
@@ -272,15 +272,16 @@ class _OutletInventoryScreenState extends State<OutletInventoryScreen> {
   }
 }
 
-class _SkuPicker extends StatefulWidget {
-  const _SkuPicker({required this.choices});
+/// A searchable list of SKUs (inventory rows) to pick one from.
+class SkuPicker extends StatefulWidget {
+  const SkuPicker({super.key, required this.choices});
   final List<Map> choices;
 
   @override
-  State<_SkuPicker> createState() => _SkuPickerState();
+  State<SkuPicker> createState() => _SkuPickerState();
 }
 
-class _SkuPickerState extends State<_SkuPicker> {
+class _SkuPickerState extends State<SkuPicker> {
   String _query = '';
 
   @override

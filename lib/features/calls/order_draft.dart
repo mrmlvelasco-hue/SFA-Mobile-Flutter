@@ -4,6 +4,57 @@ import 'dart:math';
 import '../../core/formatting.dart';
 import 'sku_catalog.dart';
 
+/// A promo applied to one order line (see promo_rules.dart).
+class LinePromo {
+  const LinePromo({
+    required this.code,
+    required this.name,
+    required this.replaces,
+    required this.amount,
+    this.freeSap = '',
+    this.freeDescription = '',
+    this.freeUnit = '',
+    this.freeQuantity = 0,
+  });
+
+  final String code;
+  final String name;
+
+  /// promo_control 'A': replaces the SKU's regular discount (is_replacement '1').
+  final bool replaces;
+
+  /// Peso discount (0 for free goods).
+  final num amount;
+  final String freeSap;
+  final String freeDescription;
+  final String freeUnit;
+  final int freeQuantity;
+
+  bool get isFreeGoods => freeQuantity > 0 || freeSap.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+        'code': code,
+        'name': name,
+        'replaces': replaces,
+        'amount': amount,
+        'free_sap': freeSap,
+        'free_description': freeDescription,
+        'free_unit': freeUnit,
+        'free_quantity': freeQuantity,
+      };
+
+  factory LinePromo.fromJson(Map j) => LinePromo(
+        code: (j['code'] ?? '').toString(),
+        name: (j['name'] ?? '').toString(),
+        replaces: j['replaces'] == true,
+        amount: asNum(j['amount']) ?? 0,
+        freeSap: (j['free_sap'] ?? '').toString(),
+        freeDescription: (j['free_description'] ?? '').toString(),
+        freeUnit: (j['free_unit'] ?? '').toString(),
+        freeQuantity: jsParseInt(j['free_quantity']),
+      );
+}
+
 /// One order line (the RN app's addedOrderList entries).
 class OrderLine {
   OrderLine({
@@ -15,6 +66,7 @@ class OrderLine {
     required this.pickupDiscount,
     required this.netInventory,
     required this.quantity,
+    this.promo,
   });
 
   factory OrderLine.fromSku(Sku sku, int quantity) => OrderLine(
@@ -39,6 +91,14 @@ class OrderLine {
   num netInventory;
   int quantity;
 
+  /// The promo chosen on Discounts (null: none).
+  LinePromo? promo;
+
+  bool get isReplacement => promo?.replaces ?? false;
+
+  /// The regular discount per case, or 0 when a promo replaces it.
+  num get effectiveDiscount => isReplacement ? 0 : discountTotal.abs();
+
   /// '1' when the DC has none or fewer than ordered (the RN rule: net === 0 || qty > net).
   String get isOutOfStock => (netInventory == 0 || quantity > netInventory) ? '1' : '0';
 
@@ -46,9 +106,9 @@ class OrderLine {
   /// price to a whole number here (not in the summary).
   num get listTotal => (jsParseInt(wsp) - discountTotal.abs()) * quantity;
 
-  /// The summary's line amount: wsp * qty - |discount| * qty (no discount on replacements; no line
-  /// here is a replacement).
-  num get summaryTotal => wsp * quantity - discountTotal.abs() * quantity;
+  /// The summary's line amount: wsp * qty - |discount| * qty (no regular discount on
+  /// replacements). The promo's peso discount is totalled separately (promoDiscount).
+  num get summaryTotal => wsp * quantity - effectiveDiscount * quantity;
 
   Map<String, dynamic> toJson() => {
         'sap_number': sapNumber,
@@ -59,6 +119,7 @@ class OrderLine {
         'pickup_discount': pickupDiscount,
         'net_inventory': netInventory,
         'quantity': quantity,
+        if (promo != null) 'promo': promo!.toJson(),
       };
 
   factory OrderLine.fromJson(Map<String, dynamic> j) => OrderLine(
@@ -70,6 +131,7 @@ class OrderLine {
         pickupDiscount: asNum(j['pickup_discount']) ?? 0,
         netInventory: asNum(j['net_inventory']) ?? 0,
         quantity: (asNum(j['quantity']) ?? 1).toInt(),
+        promo: j['promo'] is Map ? LinePromo.fromJson(j['promo'] as Map) : null,
       );
 }
 
@@ -165,7 +227,7 @@ class OrderDraft {
   /// getTotalNetGross(): sum of wsp*qty, minus |discount|*qty of non-replacement lines.
   num get netGross =>
       lines.fold<num>(0, (sum, l) => sum + l.wsp * l.quantity) -
-      lines.fold<num>(0, (sum, l) => sum + l.discountTotal.abs() * l.quantity);
+      lines.fold<num>(0, (sum, l) => sum + l.effectiveDiscount * l.quantity);
 
   /// Pick-up discount available on this order: |per-unit pick-up| * qty summed -- only for Pick Up
   /// orders (the RN Misc Discount shows it only when pickupType === 'PICK UP').
@@ -176,8 +238,8 @@ class OrderDraft {
   num get pickupDiscount => pickupSelected ? availablePickupDiscount : 0;
   num get rebate => rebateCode.isEmpty ? 0 : rebateClaim;
 
-  /// Promos (percentage / free items) aren't ported yet -- always 0.
-  num get promoDiscount => 0;
+  /// The chosen promos' peso discounts (free goods add none).
+  num get promoDiscount => lines.fold<num>(0, (sum, l) => sum + (l.promo?.amount ?? 0));
 
   /// total_estimated_amount: netGross - pick-up - rebate - promo.
   num get totalEstimated => netGross - pickupDiscount - rebate - promoDiscount;
@@ -214,15 +276,15 @@ class OrderDraft {
             'materials_numbers': l.sapNumber,
             'quantity': l.quantity,
             'is_outofstock': l.isOutOfStock,
-            'is_replacement': '0',
-            'promo_code': '0',
+            'is_replacement': l.isReplacement ? '1' : '0',
+            'promo_code': l.promo?.code ?? '0',
             'discount': l.discountTotal,
             'price_master': l.wsp,
             'total_price': jsParseInt(l.wsp) * l.quantity,
-            'is_freeitem': '0',
-            'free_sku': '',
-            'free_sku_unit': '',
-            'freeitem_quantity': 0,
+            'is_freeitem': (l.promo?.isFreeGoods ?? false) ? '1' : '0',
+            'free_sku': l.promo?.freeSap ?? '',
+            'free_sku_unit': l.promo?.freeUnit ?? '',
+            'freeitem_quantity': l.promo?.freeQuantity ?? 0,
             'getitem_from': '0',
             'unit': l.unit,
             // Skip on Misc Discount zeroes it; otherwise |per-unit pick-up| * qty.

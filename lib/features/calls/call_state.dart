@@ -13,6 +13,9 @@ enum CallStatus { ongoing, completed }
 
 enum OrderStatus { none, submitted, queued, failed }
 
+/// Call activities that are sent on their own (each through the Outbox).
+enum CallActivity { payment, empties, salesReturn }
+
 /// One sales order sent (or queued) in a call. A call can have several when
 /// ORDER_MULTIPLE_PER_CALL is on, as in the old app; each goes to order/submit with its own
 /// mobile_order_id and the server numbers them (batch "... - 1", "... - 2").
@@ -72,7 +75,9 @@ class CallRecord {
     List<SalesOrder>? orders,
     this.displayCheckId,
     this.displayScore,
-  }) : orders = orders ?? [];
+    Set<String>? activities,
+  })  : orders = orders ?? [],
+        activities = activities ?? <String>{};
 
   final String customerNumber;
   CallStatus status;
@@ -121,6 +126,9 @@ class CallRecord {
 
   bool get displayCheckDone => displayCheckId != null;
 
+  /// Other activities sent in this call ([CallActivity] names) -- the check marks on the tiles.
+  final Set<String> activities;
+
   bool get hasOrder => orders.isNotEmpty;
 
   /// The status shown for the call: a refused draft first, otherwise the last order's.
@@ -166,6 +174,7 @@ class CallRecord {
         'orders': [for (final o in orders) o.toJson()],
         'display_check_id': displayCheckId,
         'display_score': displayScore,
+        'activities': activities.toList(),
       };
 
   factory CallRecord.fromJson(Map<String, dynamic> j) {
@@ -212,6 +221,7 @@ class CallRecord {
         orders: orders,
         displayCheckId: j['display_check_id']?.toString(),
         displayScore: asNum(j['display_score'])?.toDouble(),
+        activities: {if (j['activities'] is List) ...(j['activities'] as List).map((e) => e.toString())},
       );
   }
 }
@@ -387,11 +397,32 @@ class CallState extends ChangeNotifier with SafeNotifier {
     return result;
   }
 
+  /// Sends one of the other call activities (payment collection, empties pullout, sales return)
+  /// through the Outbox and marks it done in this call when it was sent or queued.
+  Future<OutboxResult?> sendActivity(String customerNumber, CallActivity activity, String kind, String path,
+      Map<String, dynamic> body) async {
+    final r = calls[customerNumber];
+    if (r == null) return null;
+    final result = await _outbox.send(kind, path, body);
+    if (result.queued || result.envelope.isSuccess) {
+      r.activities.add(activity.name);
+      await _save();
+    }
+    return result;
+  }
+
+  bool activityDone(String customerNumber, CallActivity activity) =>
+      calls[customerNumber]?.activities.contains(activity.name) ?? false;
+
   /// Cancel Call is allowed until the order is signed or today's outlet inventory is saved.
   bool canCancel(String customerNumber) {
     final r = calls[customerNumber];
     if (r == null || r.status != CallStatus.ongoing) return false;
-    return !r.hasOrder && r.draftError == null && r.outletInventoryDay != _today && !r.displayCheckDone;
+    return !r.hasOrder &&
+        r.draftError == null &&
+        r.outletInventoryDay != _today &&
+        !r.displayCheckDone &&
+        r.activities.isEmpty;
   }
 
   Future<void> cancelCall(String customerNumber) async {

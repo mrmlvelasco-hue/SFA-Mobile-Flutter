@@ -11,9 +11,10 @@ import 'call_rules.dart';
 import 'call_state.dart';
 import 'order_draft.dart';
 import 'order_summary_screen.dart';
+import 'promo_rules.dart';
 
-/// Misc Discount -- pick-up discount (Pick Up orders) and rebate claim (the RN app's
-/// MiscDiscountScreen). Promos are listed read-only: promo selection isn't ported yet.
+/// Misc Discount -- pick-up discount (Pick Up orders), rebate claim and promos per SKU (the RN
+/// app's MiscDiscountScreen; promo rules in promo_rules.dart).
 class MiscDiscountScreen extends StatefulWidget {
   const MiscDiscountScreen({super.key, required this.ctx, required this.draft});
   final CallContext ctx;
@@ -26,6 +27,7 @@ class MiscDiscountScreen extends StatefulWidget {
 class _MiscDiscountScreenState extends State<MiscDiscountScreen> {
   late final List<Rebate> _rebates;
   late final List<Map<String, dynamic>> _promos;
+  late final Map<String, List<Map<String, dynamic>>> _linePromos;
   late final TextEditingController _claim;
 
   OrderDraft get _draft => widget.draft;
@@ -35,7 +37,27 @@ class _MiscDiscountScreenState extends State<MiscDiscountScreen> {
     super.initState();
     final data = context.read<MasterDataState>().data;
     _rebates = rebatesFor(data, widget.ctx.customerNumber);
-    _promos = promosFor(data, widget.ctx.customerNumber);
+    _promos = customerPromos(data, widget.ctx.customerNumber);
+    _linePromos = {for (final l in _draft.lines) l.sapNumber: promosForLine(_promos, l)};
+    // A promo chosen earlier is worked out again for the current quantity, or dropped when it
+    // no longer applies.
+    for (final l in _draft.lines) {
+      final chosen = l.promo;
+      if (chosen == null) continue;
+      Map<String, dynamic>? match;
+      for (final p in _linePromos[l.sapNumber] ?? const <Map<String, dynamic>>[]) {
+        if ((p['program_code'] ?? '').toString() == chosen.code) match = p;
+      }
+      if (match == null) {
+        l.promo = null;
+        continue;
+      }
+      Map? free;
+      for (final f in freeSkusOf(match)) {
+        if ((f['sap_number'] ?? '').toString() == chosen.freeSap) free = f;
+      }
+      l.promo = applyPromo(match, l, freeSku: free);
+    }
     if (_rebates.every((r) => r.number != _draft.rebateCode)) {
       _draft.rebateCode = '';
       _draft.rebateClaim = 0;
@@ -63,13 +85,46 @@ class _MiscDiscountScreenState extends State<MiscDiscountScreen> {
   }
 
   /// handleIsDisabled: Next needs a valid rebate claim unless the pick-up discount is chosen.
-  bool get _canNext => _draft.pickupSelected || _rebateValid;
+  bool get _canNext => _draft.pickupSelected || _rebateValid || _draft.lines.any((l) => l.promo != null);
+
+  Future<void> _choosePromo(OrderLine line, Map<String, dynamic>? promo) async {
+    if (promo == null) {
+      setState(() => line.promo = null);
+      return;
+    }
+    Map? free;
+    final frees = freeSkusOf(promo);
+    if (isFreeGoods(promo) && frees.length > 1) {
+      free = await showModalBottomSheet<Map>(
+        context: context,
+        builder: (_) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const ListTile(title: Text('Choose the free SKU', style: AppText.section)),
+              for (final f in frees)
+                ListTile(
+                  title: Text((f['sku_desc'] ?? f['sap_number'] ?? '').toString()),
+                  subtitle: Text('${f['free_quantity'] ?? 0} ${f['uom'] ?? ''} per set'),
+                  onTap: () => Navigator.of(context).pop(f),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (free == null) return;
+    }
+    setState(() => line.promo = applyPromo(promo, line, freeSku: free));
+  }
 
   Future<void> _go({required bool skip}) async {
     if (skip) {
       _draft.pickupSelected = false;
       _draft.rebateCode = '';
       _draft.rebateClaim = 0;
+      for (final l in _draft.lines) {
+        l.promo = null;
+      }
     } else if (_draft.rebateCode.isNotEmpty && !_rebateValid) {
       _draft.rebateCode = '';
       _draft.rebateClaim = 0;
@@ -171,17 +226,36 @@ class _MiscDiscountScreenState extends State<MiscDiscountScreen> {
                     ),
                   ],
                 ]),
-                section('Promos', _promos.isEmpty ? 'No promo for this customer.' : null, [
-                  for (final p in _promos)
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text((p['promo_desc'] ?? p['description'] ?? p['promo_code'] ?? 'Promo').toString()),
-                      subtitle: Text((p['promo_code'] ?? p['group_code'] ?? '').toString()),
-                    ),
-                  if (_promos.isNotEmpty)
-                    const StatusPill('Promo selection comes in a later update -- not applied', tone: Tone.warning),
-                ]),
+                section(
+                  'Promos',
+                  _linePromos.values.every((l) => l.isEmpty)
+                      ? (_promos.isEmpty ? 'No promo for this customer.' : 'No SKU in this order reaches a promo yet.')
+                      : 'One promo per SKU.',
+                  [
+                    for (final line in _draft.lines)
+                      if ((_linePromos[line.sapNumber] ?? const []).isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Text('${line.description} · ${line.quantity} ${line.unit}', style: AppText.strong),
+                        for (final p in _linePromos[line.sapNumber]!)
+                          CheckboxListTile(
+                            key: Key('promo-${line.sapNumber}-${p['program_code']}'),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            value: line.promo?.code == (p['program_code'] ?? '').toString(),
+                            title: Text((p['promo_name'] ?? p['program_code'] ?? 'Promo').toString()),
+                            subtitle: Text(line.promo?.code == (p['program_code'] ?? '').toString() && line.promo!.isFreeGoods
+                                ? '${line.promo!.freeQuantity} free ${line.promo!.freeDescription}'
+                                : promoBenefit(p, line)),
+                            onChanged: (v) => _choosePromo(line, v == true ? p : null),
+                          ),
+                      ],
+                    if (_draft.promoDiscount > 0) ...[
+                      const SizedBox(height: 8),
+                      Text('Promo discount ₱ ${numberWithDecimals(_draft.promoDiscount)}',
+                          key: const Key('promoTotal'), style: AppText.strong),
+                    ],
+                  ],
+                ),
               ],
             ),
           ),

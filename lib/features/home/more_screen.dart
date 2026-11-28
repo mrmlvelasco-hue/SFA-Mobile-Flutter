@@ -7,7 +7,6 @@ import '../../core/app_theme.dart';
 import '../../core/ui.dart';
 import '../auth/auth_state.dart';
 import '../calls/call_navigation.dart';
-import '../placeholder/coming_soon_screen.dart';
 import 'menu_items.dart';
 
 /// More: the signed-in user, the RN drawer's other sections, and Log out.
@@ -56,7 +55,7 @@ class MoreScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              const Text('Other sections', style: AppText.section),
+              const Text('Sections', style: AppText.section),
               const SizedBox(height: 10),
               SfaCard(
                 padding: EdgeInsets.zero,
@@ -64,14 +63,12 @@ class MoreScreen extends StatelessWidget {
                   children: [
                     for (final item in moreMenuItems)
                       ListTile(
+                        key: Key('more-${item.tag}'),
+                        leading: TagBadge(item.tag, size: 32),
                         title: Text(item.label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                        trailing: const StatusPill('Soon'),
-                        onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => ComingSoonScreen(
-                            title: item.label,
-                            note: 'This section will be ported from the React Native app in a later milestone.',
-                          ),
-                        )),
+                        subtitle: Text(item.note, style: AppText.caption),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => pushCallScreen(context, item.builder()),
                       ),
                   ],
                 ),

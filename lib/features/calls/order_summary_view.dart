@@ -135,9 +135,18 @@ class _ItemRow extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 '${l.quantity} ${l.unit} × ₱ ${numberWithDecimals(l.wsp)}'
-                '${l.discountTotal != 0 ? ' · less ₱ ${numberWithDecimals(l.discountTotal.abs())}' : ''}',
+                '${l.effectiveDiscount != 0 ? ' · less ₱ ${numberWithDecimals(l.effectiveDiscount)}' : ''}',
                 style: AppText.caption,
               ),
+              if (l.promo != null) ...[
+                const SizedBox(height: 4),
+                StatusPill(
+                  l.promo!.isFreeGoods
+                      ? 'Promo: ${l.promo!.freeQuantity} free ${l.promo!.freeDescription}'
+                      : 'Promo: ₱ ${numberWithDecimals(l.promo!.amount)} off',
+                  tone: Tone.success,
+                ),
+              ],
               if (l.isOutOfStock == '1') ...[
                 const SizedBox(height: 4),
                 const StatusPill('Out of stock', tone: Tone.warning),

@@ -10,7 +10,6 @@ import '../../core/location_service.dart';
 import '../../core/photo_service.dart';
 import '../../core/ui.dart';
 import '../master_data/master_data_state.dart';
-import '../placeholder/coming_soon_screen.dart';
 import '../route_calls/route_call.dart';
 import 'call_navigation.dart';
 import 'call_rules.dart';
@@ -18,6 +17,9 @@ import 'call_state.dart';
 import 'display_check_screen.dart';
 import 'display_standard.dart';
 import 'feedback_screen.dart';
+import 'payment_collection.dart';
+import 'stock_activities.dart';
+import 'subsidiary_ledger_screen.dart';
 import 'order_details_screen.dart';
 import 'start_call_photo_screen.dart';
 import 'order_management_screen.dart';
@@ -564,9 +566,6 @@ class _Activities extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final calls = context.watch<CallState>();
-    void soon(String title) => Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => ComingSoonScreen(title: title, note: 'Not ported from the React Native app yet.'),
-        ));
     final inventoryDone = calls.outletInventoryDoneToday(ctx.customerNumber);
     final record = calls.record(ctx.customerNumber);
     final orderCount = record?.orders.length ?? 0;
@@ -578,10 +577,14 @@ class _Activities extends StatelessWidget {
       if (context.watch<MasterDataState>().parameters.displayCheckEnabled)
         _Activity('PD', 'Product display', () => _openDisplay(context, ctx, record),
             key: const Key('menuProductDisplay'), done: record?.displayCheckDone ?? false),
-      _Activity('PC', 'Payment collection', () => soon('Payment Collection')),
-      _Activity('EP', 'Empties pullout', () => soon('Empties Pullout')),
-      _Activity('SR', 'Sales return', () => soon('Sales Return')),
-      _Activity('SL', 'Subsidiary ledger', () => soon('Subsidiary Ledger')),
+      _Activity('PC', 'Payment collection', () => pushCallScreen(context, PaymentCollectionScreen(ctx: ctx)),
+          key: const Key('menuPayment'), done: calls.activityDone(ctx.customerNumber, CallActivity.payment)),
+      _Activity('EP', 'Empties pullout', () => pushCallScreen(context, EmptiesPulloutScreen(ctx: ctx)),
+          key: const Key('menuEmpties'), done: calls.activityDone(ctx.customerNumber, CallActivity.empties)),
+      _Activity('SR', 'Sales return', () => pushCallScreen(context, SalesReturnScreen(ctx: ctx)),
+          key: const Key('menuSalesReturn'), done: calls.activityDone(ctx.customerNumber, CallActivity.salesReturn)),
+      _Activity('SL', 'Subsidiary ledger', () => pushCallScreen(context, SubsidiaryLedgerScreen(ctx: ctx)),
+          key: const Key('menuLedger')),
     ];
     return Column(
       children: [
