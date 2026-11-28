@@ -245,6 +245,8 @@ class OrderDraft {
     required String signature,
     required String remarks,
     required String mobileOrderId,
+    bool? isInsideGeo,
+    double? deviationInMeters,
   }) {
     final customerNumber = (routeCall['customer_number'] ?? '').toString();
     return {
@@ -254,9 +256,9 @@ class OrderDraft {
       'customer_number': customerNumber,
       'customer_partner': shipToPartner == customerNumber ? '' : (shipToPartner ?? ''),
       'shipping_address': shipToAddress,
-      // GPS isn't ported yet, so there is no geofence result to send.
-      'is_inside_geo': null,
-      'deviation_in_meters': null,
+      // Decided at Start call (null when there was no fix or the customer has no saved location).
+      'is_inside_geo': isInsideGeo,
+      'deviation_in_meters': deviationInMeters,
       'call_date': routeCall['call_date'],
       'start_call': startTime,
       'starttime': startTime,

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:sfa_mobile/core/app_parameters.dart';
+import 'package:sfa_mobile/core/location_service.dart';
 import 'package:sfa_mobile/core/offline_store.dart';
 import 'package:sfa_mobile/core/outbox.dart';
 import 'package:sfa_mobile/features/calls/call_navigation.dart';
@@ -12,7 +14,9 @@ import 'package:sfa_mobile/features/route_calls/route_call.dart';
 
 import 'helpers.dart';
 
-Map<String, dynamic> _call(String status) => {
+Map<String, dynamic> _call(String status, {double? geoLat, double? geoLng}) => {
+      'geo_lat': geoLat,
+      'geo_lng': geoLng,
       'customer_number': 'C1',
       'outlet_name': 'UPHR - LAS PINAS',
       'owner_name': '',
@@ -48,13 +52,16 @@ Map<String, dynamic> _data() => {
       'outlets': {},
     };
 
-Future<(CallState, FakeOutbox)> _pump(WidgetTester tester, String accountStatus) async {
+Future<(CallState, FakeOutbox)> _pump(WidgetTester tester, String accountStatus,
+    {Map<String, dynamic> parameters = const {}, double? geoLat, double? geoLng, FakeLocationService? location}) async {
+  LocationService.instance = location ?? FakeLocationService();
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.5;
   addTearDown(tester.view.reset);
   final auth = signedInAuth();
   final masterData = MasterDataState(auth: auth, repository: FakeMasterDataRepository(), store: InMemoryOfflineStore())
     ..data = _data()
+    ..parameters = AppParameters(parameters)
     ..dcInventory = {
       '2130': [
         {'sales_office': '2130', 'sku_desc': 'Cola 8oz', 'net_inventory': '40'}
@@ -73,7 +80,8 @@ Future<(CallState, FakeOutbox)> _pump(WidgetTester tester, String accountStatus)
         builder: (context) => Scaffold(
           body: Center(
             child: TextButton(
-              onPressed: () => pushCallScreen(context, CustomerScreen(call: RouteCall.fromJson(_call(accountStatus))),
+              onPressed: () => pushCallScreen(
+                  context, CustomerScreen(call: RouteCall.fromJson(_call(accountStatus, geoLat: geoLat, geoLng: geoLng))),
                   name: customerRouteName),
               child: const Text('open'),
             ),
@@ -141,5 +149,78 @@ void main() {
     await tester.tap(find.text('Yes'));
     await tester.pumpAndSettle();
     expect(find.byType(SignatureScreen), findsOneWidget);
+  });
+
+  group('Start call location', () {
+    // The fake fix is at 14.4231, 121.0346.
+    const geofenceOn = {'LOCATION_GEOFENCE_ENABLED': true, 'LOCATION_GEOFENCE_RADIUS_M': 100};
+
+    testWidgets('records the fix, inside the geofence and the distance', (tester) async {
+      final (calls, _) = await _pump(tester, 'Active', parameters: geofenceOn, geoLat: 14.4235, geoLng: 121.0346);
+      await tester.tap(find.byKey(const Key('startCall')));
+      await tester.pumpAndSettle();
+      final r = calls.record('C1')!;
+      expect(r.startLat, 14.4231);
+      expect(r.isInsideGeo, isTrue);
+      expect(r.deviationM, closeTo(44.5, 1));
+      expect(find.textContaining('Inside · 4'), findsOneWidget);
+    });
+
+    testWidgets('outside the geofence: blocked with the distance', (tester) async {
+      final (calls, _) = await _pump(tester, 'Active', parameters: geofenceOn, geoLat: 14.4331, geoLng: 121.0346);
+      await tester.tap(find.byKey(const Key('startCall')));
+      await tester.pumpAndSettle();
+      expect(find.text('Outside the geofence'), findsOneWidget);
+      expect(find.textContaining('allowed within 100 m'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(calls.record('C1'), isNull);
+    });
+
+    testWidgets('geofence off: far away still starts, recorded as outside', (tester) async {
+      final (calls, _) = await _pump(tester, 'Active', geoLat: 14.4331, geoLng: 121.0346);
+      await tester.tap(find.byKey(const Key('startCall')));
+      await tester.pumpAndSettle();
+      expect(calls.isOngoing('C1'), isTrue);
+      expect(calls.record('C1')!.isInsideGeo, isFalse);
+    });
+
+    testWidgets('no location with the geofence off: can start without it', (tester) async {
+      final (calls, _) = await _pump(tester, 'Active',
+          location: FakeLocationService(const LocationResult.problem(LocationProblem.serviceOff)));
+      await tester.tap(find.byKey(const Key('startCall')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Location is turned off'), findsOneWidget);
+      await tester.tap(find.text('Start without'));
+      await tester.pumpAndSettle();
+      expect(calls.isOngoing('C1'), isTrue);
+      expect(calls.record('C1')!.startLat, 0);
+    });
+
+    testWidgets('no location with the geofence on: cannot start', (tester) async {
+      final location = FakeLocationService(const LocationResult.problem(LocationProblem.deniedForever));
+      final (calls, _) =
+          await _pump(tester, 'Active', parameters: geofenceOn, geoLat: 14.4235, geoLng: 121.0346, location: location);
+      await tester.tap(find.byKey(const Key('startCall')));
+      await tester.pumpAndSettle();
+      expect(find.text('Start without'), findsNothing);
+      await tester.tap(find.text('Open settings'));
+      await tester.pumpAndSettle();
+      expect(location.settingsOpened, [LocationProblem.deniedForever]);
+      expect(calls.record('C1'), isNull);
+    });
+
+    testWidgets('a fix less accurate than allowed asks to retry', (tester) async {
+      final location = FakeLocationService(
+          LocationResult.fix(GeoFix(lat: 14.4231, lng: 121.0346, accuracyM: 350, time: DateTime(2026, 11, 28))));
+      final (calls, _) = await _pump(tester, 'Active', location: location);
+      await tester.tap(find.byKey(const Key('startCall')));
+      await tester.pumpAndSettle();
+      expect(find.text('Location not accurate enough'), findsOneWidget);
+      await tester.tap(find.text('Use anyway'));
+      await tester.pumpAndSettle();
+      expect(calls.isOngoing('C1'), isTrue);
+      expect(calls.record('C1')!.startAccuracyM, 350);
+    });
   });
 }

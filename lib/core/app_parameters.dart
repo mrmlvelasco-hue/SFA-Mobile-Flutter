@@ -1,0 +1,54 @@
+/// The backend's system parameters for the app (group SALES_AGENT, GET /api/v1/system-parameters),
+/// with the same defaults as the backend, so the app behaves sensibly before the first fetch and
+/// offline. Edited in the backend (admin portal / `manage.py params set`).
+class AppParameters {
+  const AppParameters([this.values = const {}]);
+
+  final Map<String, dynamic> values;
+
+  static const AppParameters defaults = AppParameters();
+
+  bool _bool(String code, bool fallback) {
+    final v = values[code];
+    if (v is bool) return v;
+    if (v is String) return v.toLowerCase() == 'true';
+    return fallback;
+  }
+
+  int _int(String code, int fallback) {
+    final v = values[code];
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v) ?? fallback;
+    return fallback;
+  }
+
+  String _string(String code, String fallback) {
+    final v = values[code];
+    return v is String ? v : fallback;
+  }
+
+  /// TILES (only provider the app draws for now).
+  String get mapProvider => _string('LOCATION_MAP_PROVIDER', 'TILES');
+
+  /// Tile URL with {z}/{x}/{y}; empty = no background map (pins only).
+  String get mapTileUrl => _string('LOCATION_MAP_TILE_URL', '').trim();
+
+  /// 256 or 512.
+  int get mapTileSize => _int('LOCATION_MAP_TILE_SIZE', 512) == 256 ? 256 : 512;
+
+  String get mapAttribution => _string('LOCATION_MAP_ATTRIBUTION', '© MapTiler © OpenStreetMap contributors');
+
+  double get mapDefaultZoom => _int('LOCATION_MAP_DEFAULT_ZOOM', 16).clamp(3, 19).toDouble();
+
+  bool get geofenceEnabled => _bool('LOCATION_GEOFENCE_ENABLED', false);
+
+  int get geofenceRadiusM => _int('LOCATION_GEOFENCE_RADIUS_M', 100);
+
+  bool get geofenceAllowNoCustomerGeo => _bool('LOCATION_GEOFENCE_ALLOW_NO_CUSTOMER_GEO', true);
+
+  int get maxAccuracyM => _int('LOCATION_MAX_ACCURACY_M', 100);
+
+  Duration get fixTimeout => Duration(seconds: _int('LOCATION_FIX_TIMEOUT_SECONDS', 20).clamp(5, 120).toInt());
+
+  Duration get fixMaxAge => Duration(seconds: _int('LOCATION_FIX_MAX_AGE_SECONDS', 120).clamp(0, 3600).toInt());
+}

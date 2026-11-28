@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:sfa_mobile/core/location_service.dart';
 import 'package:sfa_mobile/core/offline_store.dart';
 import 'package:sfa_mobile/core/outbox.dart';
 import 'package:sfa_mobile/features/calls/call_state.dart';
@@ -11,16 +12,28 @@ import 'package:sfa_mobile/features/route_calls/route_call_state.dart';
 import 'helpers.dart';
 
 Future<RouteCallState> _pumpScreen(WidgetTester tester,
-    {List<Map<String, dynamic>> orders = const [], CallState? calls, FakeOutbox? outbox}) async {
+    {List<Map<String, dynamic>> orders = const [],
+    CallState? calls,
+    FakeOutbox? outbox,
+    Map<String, (double, double)> geo = const {}}) async {
+  LocationService.instance = FakeLocationService();
   // A phone-sized screen (the default 800x600 test surface is shorter than the header + list).
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.5;
   addTearDown(tester.view.reset);
-  final state = RouteCallState.fromDownload(downloadDataWith(orders: orders));
+  final data = downloadDataWith(orders: orders);
+  for (final call in (data['route_calls'] as Map)['list'] as List) {
+    final g = geo[(call as Map)['customer_number']];
+    if (g != null) {
+      call['geo_lat'] = g.$1;
+      call['geo_lng'] = g.$2;
+    }
+  }
+  final state = RouteCallState.fromDownload(data);
   final auth = signedInAuth();
   final box = outbox ?? FakeOutbox();
   final masterData = MasterDataState(auth: auth, repository: FakeMasterDataRepository(), store: InMemoryOfflineStore())
-    ..data = downloadDataWith(orders: orders);
+    ..data = data;
   await tester.pumpWidget(MultiProvider(
     providers: [
       ChangeNotifierProvider<Outbox>.value(value: box),
@@ -116,5 +129,34 @@ void main() {
     await tester.pumpAndSettle();
     // Ended without an order.
     expect(find.descendant(of: find.byKey(const Key('routeCall-DEMO0001')), matching: find.text('No order')), findsOneWidget);
+  });
+
+  testWidgets('the map shows the listed customers as numbered pins; a pin opens the call', (tester) async {
+    await _pumpScreen(tester, geo: {'DEMO0001': (14.4235, 121.0346), 'DEMO0002': (14.4300, 121.0400)});
+    await tester.tap(find.byKey(const Key('mapToggle')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('No map background'), findsOneWidget); // no tile URL in the test
+    expect(find.text('2 of 4 customers have no saved location and are not on the map.'), findsOneWidget);
+    expect(find.text('Displaying 4 Customer'), findsNothing); // the list is replaced by the map
+
+    await tester.tap(find.text('01'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mapStopCard')), findsOneWidget);
+    expect(find.text('Aling Nena Sari-Sari Store'), findsOneWidget);
+    expect(find.textContaining('away'), findsOneWidget); // the fake fix is ~44 m from DEMO0001
+
+    await tester.tap(find.byKey(const Key('mapOpenCall')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('startCall')), findsOneWidget);
+  });
+
+  testWidgets('the map button switches back to the list', (tester) async {
+    await _pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('mapToggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mapToggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('Displaying 4 Customer'), findsOneWidget);
   });
 }

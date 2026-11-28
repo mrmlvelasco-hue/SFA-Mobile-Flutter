@@ -39,12 +39,15 @@ class _SignatureScreenState extends State<SignatureScreen> {
       return;
     }
     setState(() => _sending = true);
+    final endFix = await endOfCallFix(context);
+    if (!mounted) return;
     final calls = context.read<CallState>();
     final result = await calls.submitOrder(
       routeCall: widget.ctx.raw,
       creditTerm: widget.ctx.text('credit_term'),
       signature: image,
       remarks: _remarks.text,
+      endFix: endFix,
     );
     if (!mounted) return;
     setState(() => _sending = false);

@@ -1,5 +1,6 @@
 import 'package:sfa_mobile/core/api_client.dart';
 import 'package:sfa_mobile/core/formatting.dart';
+import 'package:sfa_mobile/core/location_service.dart';
 import 'package:sfa_mobile/core/offline_store.dart';
 import 'package:sfa_mobile/core/outbox.dart';
 import 'package:sfa_mobile/core/token_storage.dart';
@@ -127,11 +128,17 @@ class FakeMasterDataRepository extends MasterDataRepository {
     ]
   ]);
 
+  /// The answer to GET system-parameters.
+  ApiEnvelope parametersResponse = ApiEnvelope(code: 200, status: 'Success', message: 'Success', data: {
+    'LOCATION_GEOFENCE_ENABLED': true,
+    'LOCATION_GEOFENCE_RADIUS_M': 150,
+  });
+
   @override
   Future<ApiEnvelope> get(String path, Map<String, dynamic> query) async {
     gets.add(path.split('/').last);
     getQueries.add(query);
-    return stockResponse;
+    return path.endsWith('system-parameters') ? parametersResponse : stockResponse;
   }
 
   dynamic _defaultData(String name) {
@@ -199,4 +206,26 @@ class FakeOutbox extends Outbox {
     return answer?.call(path, body) ??
         ApiEnvelope(code: 200, status: 'Success', message: 'Success', data: {'request': {'sap_response': ''}});
   }
+}
+
+/// A LocationService that answers from [result] (a fix at Alabang by default) and counts calls.
+class FakeLocationService implements LocationService {
+  FakeLocationService([LocationResult? result])
+      : result = result ?? LocationResult.fix(GeoFix(lat: 14.4231, lng: 121.0346, accuracyM: 12, time: DateTime(2026, 11, 28)));
+
+  LocationResult result;
+  int calls = 0;
+  final List<LocationProblem> settingsOpened = [];
+
+  @override
+  GeoFix? get lastFix => result.fix;
+
+  @override
+  Future<LocationResult> current({Duration timeout = const Duration(seconds: 20), Duration maxAge = Duration.zero}) async {
+    calls++;
+    return result;
+  }
+
+  @override
+  Future<void> openSettings(LocationProblem problem) async => settingsOpened.add(problem);
 }

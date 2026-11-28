@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../core/api_client.dart';
+import '../../core/app_parameters.dart';
 import '../../core/device_info_service.dart';
 import '../../core/formatting.dart';
 import '../../core/offline_store.dart';
@@ -63,6 +64,9 @@ class MasterDataState extends ChangeNotifier with SafeNotifier {
   /// Set when the last stock fetch failed (shown on Add Order, which can retry).
   String? dcInventoryError;
 
+  /// The backend's system parameters (map tiles, geofence, GPS rules) -- defaults until fetched.
+  AppParameters parameters = AppParameters.defaults;
+
   bool get isReady => status == MasterDataStatus.ready;
 
   /// Uses today's saved download if there is one for this user, otherwise downloads.
@@ -86,6 +90,7 @@ class MasterDataState extends ChangeNotifier with SafeNotifier {
               stock['offices'] is Map
           ? Map<String, dynamic>.from(stock['offices'] as Map)
           : const {};
+      await _restoreParameters();
       status = MasterDataStatus.ready;
       notifyListeners();
       return;
@@ -121,6 +126,9 @@ class MasterDataState extends ChangeNotifier with SafeNotifier {
       } catch (e) {
         dcInventoryError = '$e';
       }
+      step = 'Settings';
+      notifyListeners();
+      await refreshParameters(); // also not one of the 16 steps; keeps the saved / default values on failure
       progress = 1;
       status = MasterDataStatus.ready;
       notifyListeners();
@@ -173,6 +181,30 @@ class MasterDataState extends ChangeNotifier with SafeNotifier {
       'day': dayKey(_clock()),
       'offices': grouped,
     });
+    notifyListeners();
+  }
+
+  Future<void> _restoreParameters() async {
+    final saved = await _store.read(OfflineDocs.systemParameters);
+    if (saved != null && saved['values'] is Map) {
+      parameters = AppParameters(Map<String, dynamic>.from(saved['values'] as Map));
+    }
+  }
+
+  /// GET system-parameters (group SALES_AGENT); saved for offline use. A failure keeps what the
+  /// phone already has (or the defaults).
+  Future<void> refreshParameters() async {
+    try {
+      final result = await _repository.get('/api/v1/system-parameters', {'group': 'SALES_AGENT'});
+      if (result.isSuccess && result.data is Map) {
+        final values = Map<String, dynamic>.from(result.data as Map);
+        parameters = AppParameters(values);
+        await _store.write(OfflineDocs.systemParameters, {'fetched_at': _clock().toIso8601String(), 'values': values});
+        notifyListeners();
+        return;
+      }
+    } catch (_) {}
+    await _restoreParameters();
     notifyListeners();
   }
 

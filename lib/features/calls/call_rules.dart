@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../core/formatting.dart';
 import 'order_draft.dart';
 
@@ -117,3 +119,79 @@ CreditCheck creditCheck({
   // The RN app does nothing at all here (its Add Order button is already disabled in this case).
   return const CreditCheck(CreditOutcome.blocked, 'This customer has no remaining credit balance.');
 }
+
+// --- location / geofence ------------------------------------------------------------------------
+
+/// Metres between two points -- the RN app's sphericalLawOfCosinesDistance (Earth radius 6371 km,
+/// rounded to 2 decimals), so recorded deviations match the old app's.
+double sphericalLawOfCosinesDistance(double lat1, double lon1, double lat2, double lon2) {
+  double rad(double v) => v * math.pi / 180;
+  final cosine = math.sin(rad(lat1)) * math.sin(rad(lat2)) +
+      math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.cos(rad(lon2) - rad(lon1));
+  final d = math.acos(cosine.clamp(-1.0, 1.0)) * 6371;
+  return (d * 1000 * 100).roundToDouble() / 100;
+}
+
+/// The customer's saved location (geo_lat / geo_lng); null when missing or 0,0.
+({double lat, double lng})? customerGeo(Map<String, dynamic> routeCall) {
+  final lat = asNum(routeCall['geo_lat'])?.toDouble();
+  final lng = asNum(routeCall['geo_lng'])?.toDouble();
+  if (lat == null || lng == null || (lat == 0 && lng == 0)) return null;
+  if (lat.abs() > 90 || lng.abs() > 180) return null;
+  return (lat: lat, lng: lng);
+}
+
+/// The Start call location check.
+class GeofenceCheck {
+  const GeofenceCheck({required this.allowed, this.distanceM, this.inside, this.message});
+
+  /// Start call may go ahead.
+  final bool allowed;
+
+  /// Metres from the customer's saved location (null: no fix or no saved location).
+  final double? distanceM;
+
+  /// Sent as is_inside_geo (null when it couldn't be decided).
+  final bool? inside;
+
+  /// Why it's blocked, or a note.
+  final String? message;
+}
+
+/// Decides Start call from the agent's fix and the customer's saved location, by the
+/// LOCATION_GEOFENCE_* parameters. With the geofence off the call always starts; the distance is
+/// still worked out when both points are known.
+GeofenceCheck checkGeofence({
+  required double? fixLat,
+  required double? fixLng,
+  required Map<String, dynamic> routeCall,
+  required bool enabled,
+  required int radiusM,
+  required bool allowNoCustomerGeo,
+}) {
+  final geo = customerGeo(routeCall);
+  final hasFix = fixLat != null && fixLng != null;
+  final distance = (geo != null && hasFix) ? sphericalLawOfCosinesDistance(fixLat!, fixLng!, geo.lat, geo.lng) : null;
+  final inside = distance == null ? null : distance <= radiusM;
+  if (!enabled) return GeofenceCheck(allowed: true, distanceM: distance, inside: inside);
+  if (geo == null) {
+    return allowNoCustomerGeo
+        ? const GeofenceCheck(allowed: true, message: 'This customer has no saved location, so the geofence is not checked.')
+        : const GeofenceCheck(
+            allowed: false, message: 'This customer has no saved location yet, so the call cannot start inside the geofence.');
+  }
+  if (!hasFix) {
+    return const GeofenceCheck(allowed: false, message: 'Your location is needed to start this call.');
+  }
+  if (inside!) return GeofenceCheck(allowed: true, distanceM: distance, inside: true);
+  return GeofenceCheck(
+    allowed: false,
+    distanceM: distance,
+    inside: false,
+    message: 'You are ${formatDistance(distance!)} from this customer. Start call is allowed within $radiusM m.',
+  );
+}
+
+/// "85 m" / "1.4 km".
+String formatDistance(double metres) =>
+    metres < 1000 ? '${metres.round()} m' : '${(metres / 1000).toStringAsFixed(metres < 10000 ? 1 : 0)} km';

@@ -39,6 +39,9 @@ class OfflineDocs {
 
   /// Requests waiting for a connection (orders, outlet inventory, end call). Kept across logins.
   static const outbox = 'outbox';
+
+  /// The backend's system parameters (map, geofence, GPS rules). The last fetched copy is kept.
+  static const systemParameters = 'system_parameters';
 }
 
 class FileOfflineStore implements OfflineStore {

@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
-import '../../core/device_info_service.dart';
 import '../../core/formatting.dart';
+import '../../core/location_service.dart';
 import '../../core/offline_store.dart';
 import '../../core/outbox.dart';
 import '../../core/safe_notifier.dart';
@@ -21,6 +21,9 @@ class CallRecord {
     required this.startTime,
     this.startLat = 0,
     this.startLng = 0,
+    this.startAccuracyM,
+    this.isInsideGeo,
+    this.deviationM,
     this.endTime,
     this.outletInventoryDay,
     this.outletCounts,
@@ -37,6 +40,14 @@ class CallRecord {
   final String startTime;
   final num startLat;
   final num startLng;
+
+  /// Accuracy of the Start call fix in metres (null: started without a fix).
+  final double? startAccuracyM;
+
+  /// Geofence result at Start call: inside the radius, and metres from the customer's saved
+  /// location (both null when either point was unknown).
+  final bool? isInsideGeo;
+  final double? deviationM;
   String? endTime;
 
   /// 'yyyy-MM-dd' of the last outlet inventory save -- Add Order needs today's.
@@ -58,6 +69,9 @@ class CallRecord {
         'start_time': startTime,
         'start_lat': startLat,
         'start_lng': startLng,
+        'start_accuracy_m': startAccuracyM,
+        'is_inside_geo': isInsideGeo,
+        'deviation_m': deviationM,
         'end_time': endTime,
         'outlet_inventory_day': outletInventoryDay,
         'outlet_counts': outletCounts,
@@ -73,6 +87,9 @@ class CallRecord {
         startTime: (j['start_time'] ?? '').toString(),
         startLat: asNum(j['start_lat']) ?? 0,
         startLng: asNum(j['start_lng']) ?? 0,
+        startAccuracyM: asNum(j['start_accuracy_m'])?.toDouble(),
+        isInsideGeo: j['is_inside_geo'] is bool ? j['is_inside_geo'] as bool : null,
+        deviationM: asNum(j['deviation_m'])?.toDouble(),
         endTime: j['end_time']?.toString(),
         outletInventoryDay: j['outlet_inventory_day']?.toString(),
         outletCounts: j['outlet_counts'] is Map ? Map<String, dynamic>.from(j['outlet_counts'] as Map) : null,
@@ -126,17 +143,20 @@ class CallState extends ChangeNotifier with SafeNotifier {
   bool isCompleted(String customerNumber) => calls[customerNumber]?.status == CallStatus.completed;
 
   /// Start Call -- refused while another customer's call is ongoing (the RN button is disabled).
-  /// Nothing is sent to the server at the start; the times and place go with the order.
-  Future<bool> startCall(String customerNumber) async {
+  /// Nothing is sent to the server at the start; the time, place ([fix]) and geofence result go
+  /// with the order. The screen gets the fix and checks the geofence first (see call_rules.dart).
+  Future<bool> startCall(String customerNumber, {GeoFix? fix, bool? isInsideGeo, double? deviationM}) async {
     final other = ongoingCustomer;
     if (other != null && other != customerNumber) return false;
-    final device = DeviceInfoService.instance;
     calls[customerNumber] = CallRecord(
       customerNumber: customerNumber,
       status: CallStatus.ongoing,
       startTime: endRouteDate(_clock()),
-      startLat: device.latStub(),
-      startLng: device.lngStub(),
+      startLat: fix?.lat ?? 0,
+      startLng: fix?.lng ?? 0,
+      startAccuracyM: fix?.accuracyM,
+      isInsideGeo: isInsideGeo,
+      deviationM: deviationM,
     );
     await _save();
     return true;
@@ -223,11 +243,11 @@ class CallState extends ChangeNotifier with SafeNotifier {
     required String creditTerm,
     required String signature,
     required String remarks,
+    GeoFix? endFix,
   }) async {
     final customerNumber = (routeCall['customer_number'] ?? '').toString();
     final r = calls[customerNumber]!;
     final now = _clock();
-    final device = DeviceInfoService.instance;
     final payload = r.draft!.submitPayload(
       employeeId: _auth.user?.employeeId ?? '',
       routeCall: routeCall,
@@ -236,11 +256,13 @@ class CallState extends ChangeNotifier with SafeNotifier {
       startLat: r.startLat,
       startLng: r.startLng,
       endTime: endRouteDate(now),
-      endLat: device.latStub(),
-      endLng: device.lngStub(),
+      endLat: endFix?.lat ?? 0,
+      endLng: endFix?.lng ?? 0,
       signature: signature,
       remarks: remarks,
       mobileOrderId: '${now.toUtc().toIso8601String()}_${now.microsecondsSinceEpoch.toRadixString(36)}',
+      isInsideGeo: r.isInsideGeo,
+      deviationInMeters: r.deviationM,
     );
     final result = await _outbox.send('Order', '/api/v1/order/submit', payload);
     if (result.queued) {
@@ -263,14 +285,13 @@ class CallState extends ChangeNotifier with SafeNotifier {
   /// End Call. With an order, sends route/end-call (queued when offline), as the RN app does. A
   /// call without an order ends here only: the RN app asks for a no-order feedback reason at this
   /// point (Feedback screen, not ported yet) and sends no end-call.
-  Future<OutboxResult?> endCall(Map<String, dynamic> routeCall) async {
+  Future<OutboxResult?> endCall(Map<String, dynamic> routeCall, {GeoFix? endFix}) async {
     final customerNumber = (routeCall['customer_number'] ?? '').toString();
     final r = calls[customerNumber];
     if (r == null) return null;
     final now = _clock();
     OutboxResult? result;
     if (r.hasOrder) {
-      final device = DeviceInfoService.instance;
       result = await _outbox.send('End call', '/api/v1/route/end-call', {
         'employee_id': _auth.user?.employeeId,
         'call_date': endRouteDate(now),
@@ -278,8 +299,8 @@ class CallState extends ChangeNotifier with SafeNotifier {
         'customer_number': customerNumber,
         'sequence_number': routeCall['item_number'],
         'endtime': endRouteDate(now),
-        'end_lat': device.latStub(),
-        'end_lng': device.lngStub(),
+        'end_lat': endFix?.lat ?? 0,
+        'end_lng': endFix?.lng ?? 0,
         if (r.batch != null) 'batch': r.batch,
       });
     }

@@ -7,6 +7,7 @@ import '../../core/ui.dart';
 import '../calls/call_navigation.dart';
 import '../calls/call_state.dart';
 import '../calls/customer_screen.dart';
+import 'route_map_view.dart';
 import 'route_call.dart';
 import 'route_call_state.dart';
 
@@ -33,6 +34,7 @@ enum _StatusFilter { all, pending, done }
 class _RouteCallScheduleScreenState extends State<RouteCallScheduleScreen> {
   final _searchController = TextEditingController();
   _StatusFilter _status = _StatusFilter.all;
+  bool _showMap = false;
 
   @override
   void initState() {
@@ -73,12 +75,16 @@ class _RouteCallScheduleScreenState extends State<RouteCallScheduleScreen> {
             width: 44,
             height: 44,
             child: OutlinedButton(
+              key: const Key('mapToggle'),
               style: OutlinedButton.styleFrom(
-                  padding: EdgeInsets.zero, minimumSize: const Size(44, 44), foregroundColor: AppColors.primary,
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(44, 44),
+                  foregroundColor: _showMap ? Colors.white : AppColors.primary,
+                  backgroundColor: _showMap ? AppColors.primary : AppColors.surface,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-              onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('The customer map comes with GPS in a later milestone.'))),
-              child: const Icon(Icons.map_outlined, semanticLabel: 'Show map'),
+              onPressed: () => setState(() => _showMap = !_showMap),
+              child: Icon(_showMap ? Icons.view_list : Icons.map_outlined,
+                  semanticLabel: _showMap ? 'Show list' : 'Show map'),
             ),
           ),
           bottom: Column(
@@ -137,7 +143,20 @@ class _RouteCallScheduleScreenState extends State<RouteCallScheduleScreen> {
             ],
           ),
         ),
-        Expanded(child: _body(state, calls, visible, shown)),
+        Expanded(
+          child: _showMap
+              ? RouteMapView(
+                  stops: [
+                    for (final call in shown)
+                      () {
+                        final (status, tone) = _statusOf(state, calls, call);
+                        return RouteMapStop(number: visible.indexOf(call) + 1, call: call, status: status, tone: tone);
+                      }(),
+                  ],
+                  onOpen: _openCustomer,
+                )
+              : _body(state, calls, visible, shown),
+        ),
       ],
     );
   }
@@ -159,12 +178,7 @@ class _RouteCallScheduleScreenState extends State<RouteCallScheduleScreen> {
         final call = shown[index];
         // 01, 02, ... -- the RN app's numbering(), by position in the scheduled/unscheduled list.
         final number = visible.indexOf(call) + 1;
-        final record = calls.record(call.customerNumber);
-        final (status, tone) = state.isOngoing(call.customerNumber)
-            ? ('In call', Tone.info)
-            : state.isDone(call.customerNumber)
-                ? (record != null && !record.hasOrder ? ('No order', Tone.warning) : ('Ordered', Tone.success))
-                : ('Pending', Tone.neutral);
+        final (status, tone) = _statusOf(state, calls, call);
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: _RouteCallTile(
@@ -178,6 +192,16 @@ class _RouteCallScheduleScreenState extends State<RouteCallScheduleScreen> {
       },
     );
   }
+}
+
+/// Pending, In call, Ordered or No order (ended without an order on this phone).
+(String, Tone) _statusOf(RouteCallState state, CallState calls, RouteCall call) {
+  final record = calls.record(call.customerNumber);
+  if (state.isOngoing(call.customerNumber)) return ('In call', Tone.info);
+  if (state.isDone(call.customerNumber)) {
+    return record != null && !record.hasOrder ? ('No order', Tone.warning) : ('Ordered', Tone.success);
+  }
+  return ('Pending', Tone.neutral);
 }
 
 class _RouteCallTile extends StatelessWidget {

@@ -190,8 +190,8 @@ void main() {
       final state = _state(repo, store);
       await state.download();
 
-      expect(repo.gets, ['materials-inventory-sap']);
-      expect(repo.getQueries.single, {'sales_office': '9101'});
+      expect(repo.gets, ['materials-inventory-sap', 'system-parameters']);
+      expect(repo.getQueries.first, {'sales_office': '9101'});
       expect(state.dcInventoryError, isNull);
       expect((state.dcInventory['9101'] as List), hasLength(2));
 
@@ -209,6 +209,23 @@ void main() {
       expect(state.isReady, isTrue);
       expect(state.dcInventory, isEmpty);
       expect(state.dcInventoryError, 'No internet connection');
+    });
+  });
+
+  group('system parameters', () {
+    test('fetched after the download, saved, and restored on the next start', () async {
+      final store = InMemoryOfflineStore();
+      final state = _state(FakeMasterDataRepository(), store);
+      expect(state.parameters.geofenceEnabled, isFalse); // default
+      await state.download();
+      expect(state.parameters.geofenceEnabled, isTrue);
+      expect(state.parameters.geofenceRadiusM, 150);
+      expect(state.parameters.maxAccuracyM, 100); // not sent: default
+
+      final offline = FakeMasterDataRepository()..parametersResponse = ApiEnvelope(code: 0, message: 'No internet connection');
+      final reopened = _state(offline, store);
+      await reopened.start();
+      expect(reopened.parameters.geofenceRadiusM, 150);
     });
   });
 }

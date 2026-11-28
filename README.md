@@ -5,6 +5,33 @@ Flutter rewrite of the SFA sales-force-automation mobile app. The previous mobil
 backend contract, not a direct code port. It talks to the Python/FastAPI backend in the
 `SFA-API` repo's `/api/v1` routes.
 
+## Route map, location and geofence (2026-11-28)
+
+- **Route map**: the map button at the top of the Route tab switches the list to a map of the same
+  customers (search and Scheduled/Unscheduled/All/Pending/Done still apply). Each customer with
+  a saved location (`geo_lat`/`geo_lng` from the master data) is a numbered pin coloured by
+  status (blue Pending, navy In call, green Ordered, amber No order); tap one for its card and
+  **Open call**. **My location** shows and centres on you; **Show all** fits every pin. Customers
+  without a location are counted in a note.
+- **Tiles** come from the backend's system parameters (`LOCATION_MAP_TILE_URL`,
+  `LOCATION_MAP_TILE_SIZE`, `LOCATION_MAP_ATTRIBUTION`). With no URL the pins show on a plain
+  background. Tiles need internet; the pins work offline.
+- **Start call** now takes a location fix (`geolocator`): it asks again when the fix is less
+  accurate than `LOCATION_MAX_ACCURACY_M`, and with `LOCATION_GEOFENCE_ENABLED` it only starts
+  within `LOCATION_GEOFENCE_RADIUS_M` of the customer (the old app's Geo Fencing rule, same
+  distance formula). The order now sends the real `start_lat/lng`, `end_lat/lng`, `is_inside_geo`
+  and `deviation_in_meters`; the call screen's Geofence tile shows "Inside · 44 m" /
+  "Outside · 1.1 km". With the geofence off the call can also start without a location.
+- **Parameters** are fetched after the download (`GET /api/v1/system-parameters`), saved on the
+  phone, and default to the backend's defaults until then (`lib/core/app_parameters.dart`).
+
+**One-time setup on your machine** (the platform folders aren't in the repo):
+
+    flutter pub get
+    dart run tool/patch_platform_files.dart    # Android: internet + location permissions; iOS: location reason
+
+Then rebuild (`flutter run`). The first Start call asks for the location permission.
+
 ## UI/UX (2026-11-26): aligned with the "SFA Mobile & Portal — UI/UX Mockups"
 
 The app now follows the mobile mockups (Main / Home / Route / Call / Order / Sync artboards):
@@ -41,7 +68,7 @@ The app now follows the mobile mockups (Main / Home / Route / Call / Order / Syn
   take the new theme and footer bar.
 
 Differences from the mockups, on purpose: no "Online/Offline" dot (the app doesn't check the
-connection yet), no route map (needs GPS), the geofence tile says "Not checked", no "Suggested" quantity
+connection yet), no "Suggested" quantity
 or promo pills on Add order (no suggested-order data or promo engine yet), and the login note
 mentions the two-device limit only (the backend has no business-hours rule).
 

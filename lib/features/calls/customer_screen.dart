@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
+import '../../core/location_service.dart';
 import '../../core/ui.dart';
 import '../master_data/master_data_state.dart';
 import '../placeholder/coming_soon_screen.dart';
@@ -71,7 +72,7 @@ class CustomerScreen extends StatelessWidget {
           ],
           FilledButton.icon(
             key: const Key('startCall'),
-            onPressed: otherOngoing ? null : () => calls.startCall(call.customerNumber),
+            onPressed: otherOngoing ? null : () => _start(context, ctx, calls),
             icon: const Icon(Icons.play_arrow_rounded),
             label: const Text('Start call'),
           ),
@@ -107,6 +108,82 @@ class CustomerScreen extends StatelessWidget {
     );
   }
 
+  /// Start call: get a location fix (retry when it is not accurate enough), check the geofence
+  /// by the LOCATION_* parameters, then start. With the geofence off the call can also start
+  /// without a fix.
+  Future<void> _start(BuildContext context, CallContext ctx, CallState calls) async {
+    final params = context.read<MasterDataState>().parameters;
+    final location = LocationService.instance;
+    while (true) {
+      final result = await withProgress(context, 'Getting your location...',
+          location.current(timeout: params.fixTimeout, maxAge: Duration.zero));
+      if (!context.mounted) return;
+      final fix = result.fix;
+      if (fix == null) {
+        if (params.geofenceEnabled) {
+          await _locationProblem(context, result, canSkip: false);
+          return;
+        }
+        final choice = await _locationProblem(context, result, canSkip: true);
+        if (choice == _Retry.retry) continue;
+        if (choice != _Retry.skip || !context.mounted) return;
+        await calls.startCall(ctx.customerNumber);
+        return;
+      }
+      if (fix.accuracyM > params.maxAccuracyM) {
+        final retry = await confirmDialog(
+          context,
+          'Location not accurate enough',
+          'Your location is accurate to about ${fix.accuracyM.round()} m (needs ${params.maxAccuracyM} m or better). '
+              'Move to an open area and try again.',
+          ok: 'Retry',
+          cancel: params.geofenceEnabled ? 'Cancel' : 'Use anyway',
+        );
+        if (retry) continue;
+        if (params.geofenceEnabled || !context.mounted) return;
+      }
+      final check = checkGeofence(
+        fixLat: fix.lat,
+        fixLng: fix.lng,
+        routeCall: ctx.raw,
+        enabled: params.geofenceEnabled,
+        radiusM: params.geofenceRadiusM,
+        allowNoCustomerGeo: params.geofenceAllowNoCustomerGeo,
+      );
+      if (!check.allowed) {
+        if (!context.mounted) return;
+        final retry = await confirmDialog(context, 'Outside the geofence', check.message ?? '', ok: 'Retry', cancel: 'Close');
+        if (retry) continue;
+        return;
+      }
+      await calls.startCall(ctx.customerNumber, fix: fix, isInsideGeo: check.inside, deviationM: check.distanceM);
+      return;
+    }
+  }
+
+  Future<_Retry> _locationProblem(BuildContext context, LocationResult result, {required bool canSkip}) async {
+    final choice = await showDialog<_Retry>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Location needed'),
+        content: Text(canSkip ? '${result.message}\n\nYou can also start the call without a location.' : result.message),
+        actions: [
+          if (result.needsSettings)
+            TextButton(
+              onPressed: () {
+                Navigator.of(ctx).pop(_Retry.none);
+                LocationService.instance.openSettings(result.problem!);
+              },
+              child: const Text('Open settings'),
+            ),
+          if (canSkip) TextButton(onPressed: () => Navigator.of(ctx).pop(_Retry.skip), child: const Text('Start without')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(_Retry.retry), child: const Text('Retry')),
+        ],
+      ),
+    );
+    return choice ?? _Retry.none;
+  }
+
   Future<void> _openOrders(BuildContext context, CallContext ctx, CallState calls) async {
     final record = calls.record(ctx.customerNumber);
     if (record != null && record.hasOrder) {
@@ -136,7 +213,9 @@ class CustomerScreen extends StatelessWidget {
             '(The RN app asks for a no-order reason here -- the Feedback screen is not ported yet, '
             'so the call is ended on this phone only.)';
     if (!await confirmDialog(context, 'End call', message)) return;
-    final result = await calls.endCall(ctx.raw);
+    if (!context.mounted) return;
+    final endFix = withOrder ? await endOfCallFix(context) : null; // end-call is only sent with an order
+    final result = await calls.endCall(ctx.raw, endFix: endFix);
     if (!context.mounted) return;
     if (result != null && !result.queued && !result.envelope.isSuccess) {
       await messageDialog(context, 'End call', 'The server did not accept the end of call: ${result.envelope.message}');
@@ -191,13 +270,7 @@ class _Header extends StatelessWidget {
               children: [
                 Expanded(child: _HeaderTile(label: 'Call time', child: _CallTimer(record: record))),
                 const SizedBox(width: 10),
-                const Expanded(
-                  child: _HeaderTile(
-                    label: 'Geofence',
-                    child: Text('Not checked (no GPS yet)',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onNavyMuted)),
-                  ),
-                ),
+                Expanded(child: _HeaderTile(label: 'Geofence', child: _GeofenceText(ctx: ctx, record: record))),
               ],
             ),
           ),
@@ -226,6 +299,51 @@ class _HeaderTile extends StatelessWidget {
           child,
         ],
       ),
+    );
+  }
+}
+
+enum _Retry { retry, skip, none }
+
+/// Inside / Outside with the distance recorded at Start call; before the call, the distance from
+/// the last known fix when there is one.
+class _GeofenceText extends StatelessWidget {
+  const _GeofenceText({required this.ctx, required this.record});
+  final CallContext ctx;
+  final CallRecord? record;
+
+  @override
+  Widget build(BuildContext context) {
+    const muted = TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onNavyMuted);
+    final params = context.watch<MasterDataState>().parameters;
+    final geo = customerGeo(ctx.raw);
+    if (geo == null) return const Text('No saved location', style: muted);
+    final r = record;
+    bool? inside;
+    double? distance;
+    if (r != null) {
+      inside = r.isInsideGeo;
+      distance = r.deviationM;
+    } else {
+      final last = LocationService.instance.lastFix;
+      if (last != null) {
+        distance = sphericalLawOfCosinesDistance(last.lat, last.lng, geo.lat, geo.lng);
+        inside = distance <= params.geofenceRadiusM;
+      }
+    }
+    if (inside == null || distance == null) {
+      return Text(r == null ? 'Checked at Start call' : 'Not checked (no location)', style: muted);
+    }
+    return Row(
+      children: [
+        Icon(inside ? Icons.check : Icons.close, size: 16, color: inside ? AppColors.successOnNavy : AppColors.accent),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text('${inside ? 'Inside' : 'Outside'} · ${formatDistance(distance)}',
+              style: TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w700, color: inside ? AppColors.successOnNavy : AppColors.accent)),
+        ),
+      ],
     );
   }
 }
