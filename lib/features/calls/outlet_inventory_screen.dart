@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
 import '../../core/ui.dart';
 import '../master_data/master_data_state.dart';
@@ -74,12 +74,8 @@ class _OutletInventoryScreenState extends State<OutletInventoryScreen> {
   late List<OutletRow> _baseEmpties;
   late List<OutletRow> _fulls;
   late List<OutletRow> _empties;
-  final Map<String, TextEditingController> _qty = {};
-
-  /// Controllers of removed rows, disposed with the screen (their field may still be on screen
-  /// for this frame).
-  final List<TextEditingController> _removed = [];
   bool _saving = false;
+  bool _showEmpties = false;
 
   @override
   void initState() {
@@ -108,16 +104,6 @@ class _OutletInventoryScreenState extends State<OutletInventoryScreen> {
   static List<OutletRow> _rows(dynamic list) =>
       list is List ? list.whereType<Map>().map(OutletRow.fromJson).toList() : <OutletRow>[];
 
-  @override
-  void dispose() {
-    for (final c in [..._qty.values, ..._removed]) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  TextEditingController _controller(OutletRow row) =>
-      _qty.putIfAbsent(row.key, () => TextEditingController(text: row.quantity.toString()));
 
   Future<void> _addSku(bool empties) async {
     final inventory = context.read<MasterDataState>().data['inventory'];
@@ -144,9 +130,6 @@ class _OutletInventoryScreenState extends State<OutletInventoryScreen> {
   }
 
   Future<void> _save() async {
-    for (final r in [..._fulls, ..._empties]) {
-      r.quantity = jsParseInt(_controller(r).text);
-    }
     final fulls = outletInventoryChanges(_baseFulls, _fulls);
     final empties = outletInventoryChanges(_baseEmpties, _empties);
     setState(() => _saving = true);
@@ -177,23 +160,50 @@ class _OutletInventoryScreenState extends State<OutletInventoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Outlet Inventory'),
-          bottom: const TabBar(tabs: [Tab(text: 'Fulls'), Tab(text: 'Empty')]),
-        ),
-        body: TabBarView(children: [_list(_fulls, false), _list(_empties, true)]),
-        bottomNavigationBar: BottomBar(
-          child: Padding(
-            padding: EdgeInsets.zero,
-            child: FilledButton(
-              key: const Key('saveOutletInventory'),
-              onPressed: _saving ? null : _save,
-              child: Text(_saving ? 'Saving...' : 'Save'),
+    final rows = _showEmpties ? _empties : _fulls;
+    final units = rows.fold<int>(0, (sum, r) => sum + r.quantity);
+    return Scaffold(
+      body: Column(
+        children: [
+          PageHeader(
+            title: 'Outlet inventory',
+            subtitle: widget.ctx.text('outlet_name'),
+            onBack: () => Navigator.of(context).maybePop(),
+            trailing: const StatusPill('Works offline'),
+            bottom: Row(
+              children: [
+                FilterPill(
+                  key: const Key('tabFulls'),
+                  label: 'Fulls ${_fulls.length}',
+                  selected: !_showEmpties,
+                  onTap: () => setState(() => _showEmpties = false),
+                ),
+                const SizedBox(width: 8),
+                FilterPill(
+                  key: const Key('tabEmpties'),
+                  label: 'Empties ${_empties.length}',
+                  selected: _showEmpties,
+                  onTap: () => setState(() => _showEmpties = true),
+                ),
+              ],
             ),
           ),
+          Expanded(child: _list(rows, _showEmpties)),
+        ],
+      ),
+      bottomNavigationBar: BottomBar(
+        child: Row(
+          children: [
+            Expanded(
+              child: Text('${_fulls.length + _empties.length} SKUs counted · $units on this tab',
+                  style: AppText.caption.copyWith(fontSize: 13)),
+            ),
+            FilledButton(
+              key: const Key('saveOutletInventory'),
+              onPressed: _saving ? null : _save,
+              child: Text(_saving ? 'Saving...' : 'Save count'),
+            ),
+          ],
         ),
       ),
     );
@@ -201,52 +211,61 @@ class _OutletInventoryScreenState extends State<OutletInventoryScreen> {
 
   Widget _list(List<OutletRow> rows, bool empties) {
     return ListView(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
       children: [
         if (rows.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('No SKU counted yet. Add the SKUs found at the outlet.', textAlign: TextAlign.center),
+          const SfaCard(
+            child: Text('No SKU counted yet. Add the SKUs found at the outlet.', style: AppText.caption),
           ),
-        for (final row in rows)
-          Card(
+        for (final row in rows) ...[
+          SfaCard(
             key: ValueKey(row.key),
-            child: ListTile(
-              title: Text(row.description, style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text('${row.sapNumber} - ${row.caseConfig}'),
-              trailing: SizedBox(
-                width: 140,
-                child: Row(
+            padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: TextField(
-                        key: Key('outletQty-${row.sapNumber}'),
-                        controller: _controller(row),
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        textAlign: TextAlign.center,
-                        decoration: const InputDecoration(isDense: true),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(row.description, style: AppText.strong),
+                          const SizedBox(height: 3),
+                          Text('SAP ${row.sapNumber.replaceFirst(RegExp(r'^0+'), '')} · ${row.caseConfig}',
+                              style: AppText.caption),
+                        ],
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.delete_outline, color: AppColors.red2),
-                      onPressed: () => setState(() {
-                        rows.remove(row);
-                        final c = _qty.remove(row.key);
-                        if (c != null) _removed.add(c);
-                      }),
+                      tooltip: 'Remove',
+                      icon: const Icon(Icons.delete_outline, color: AppColors.danger),
+                      onPressed: () => setState(() => rows.remove(row)),
                     ),
                   ],
                 ),
-              ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: QtyStepper(
+                      value: row.quantity,
+                      fieldKey: Key('outletQty-${row.sapNumber}'),
+                      onChanged: (q) => setState(() => row.quantity = q),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-        const SizedBox(height: 8),
+          const SizedBox(height: 10),
+        ],
         OutlinedButton.icon(
           key: Key(empties ? 'addEmptySku' : 'addFullSku'),
           onPressed: () => _addSku(empties),
           icon: const Icon(Icons.add),
-          label: Text(empties ? 'Add Empty SKU' : 'Add SKU'),
+          label: Text(empties ? 'Add empty SKU' : 'Add SKU'),
         ),
       ],
     );

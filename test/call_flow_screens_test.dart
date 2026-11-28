@@ -9,6 +9,8 @@ import 'package:sfa_mobile/core/outbox.dart';
 import 'package:sfa_mobile/features/calls/call_navigation.dart';
 import 'package:sfa_mobile/features/calls/call_state.dart';
 import 'package:sfa_mobile/features/calls/customer_screen.dart';
+import 'package:sfa_mobile/features/calls/order_details_screen.dart';
+import 'package:sfa_mobile/features/calls/order_draft.dart';
 import 'package:sfa_mobile/features/calls/signature_screen.dart';
 import 'package:sfa_mobile/features/master_data/master_data_state.dart';
 import 'package:sfa_mobile/features/route_calls/route_call.dart';
@@ -132,7 +134,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('menuOrderManagement')));
     await tester.pumpAndSettle();
-    expect(find.text('Order Management'), findsOneWidget);
+    expect(find.text('Sales order'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('addOrder')));
     await tester.pumpAndSettle();
@@ -145,14 +147,14 @@ void main() {
     final draft = calls.record('C1')!.draft!;
     expect(draft.lines.single.quantity, 2);
     expect(draft.lines.single.netInventory, 40);
-    expect(find.text('₱ 374.00'), findsOneWidget); // (196 - 9) x 2
+    expect(tester.widget<Text>(find.byKey(const Key('orderTotal'))).data, '₱ 374.00'); // (196 - 9) x 2
 
     await tester.tap(find.byKey(const Key('orderNext')));
     await tester.pumpAndSettle();
-    expect(find.text('Misc Discount'), findsOneWidget);
+    expect(find.text('Discounts'), findsOneWidget);
     await tester.tap(find.byKey(const Key('discountSkip')));
     await tester.pumpAndSettle();
-    expect(find.text('Order Summary'), findsOneWidget);
+    expect(find.text('Review order'), findsOneWidget);
     expect(find.byKey(const Key('summaryTotal')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('summarySubmit')));
@@ -291,5 +293,39 @@ void main() {
     expect(calls.isCompleted('C1'), isTrue);
     expect(calls.record('C1')!.hasFeedback, isTrue);
     expect(find.text('open'), findsOneWidget); // back on the screen the call was opened from
+  });
+
+  testWidgets('Order details shows a sent order read-only', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final record = CallRecord(
+      customerNumber: 'C1',
+      status: CallStatus.completed,
+      startTime: '2026-11-28 09:00:00',
+      endTime: '2026-11-28 09:20:00',
+      isInsideGeo: true,
+      deviationM: 44.48,
+      draft: OrderDraft(
+        shipToAddress: 'ALABANG ZAPOTE RD.',
+        distributionCenter: '2130',
+        deliveryDate: DateTime(2026, 11, 30),
+        lines: [
+          OrderLine(sapNumber: 'M1', description: 'Cola 8oz', unit: 'CS', wsp: 196, discountTotal: -9,
+              pickupDiscount: 0, netInventory: 40, quantity: 2),
+        ],
+      ),
+      orderStatus: OrderStatus.submitted,
+      orderMessage: 'Order submitted. SAP: STUBBED',
+    );
+    await tester.pumpWidget(MaterialApp(home: OrderDetailsScreen(record: record, outletName: 'UPHR - LAS PINAS')));
+    await tester.pumpAndSettle();
+    expect(find.text('Order details'), findsOneWidget);
+    expect(find.text('Sent'), findsOneWidget);
+    expect(find.text('Cola 8oz'), findsOneWidget);
+    expect(find.text('Order submitted. SAP: STUBBED'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('summaryTotal'))).data, '₱ 374.00');
+    await tester.scrollUntilVisible(find.text('Inside · 44 m'), 200);
+    expect(find.text('Inside · 44 m'), findsOneWidget);
   });
 }

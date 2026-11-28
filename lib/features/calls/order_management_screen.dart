@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
 import '../../core/ui.dart';
 import '../master_data/master_data_state.dart';
@@ -15,7 +15,7 @@ import 'misc_discount_screen.dart';
 import 'order_draft.dart';
 import 'sku_catalog.dart';
 
-/// Order Management -- ship-to, distribution center, delivery/pick-up, delivery date and the
+/// Sales order (the RN app's Order Management) -- ship-to, distribution center, delivery/pick-up, delivery date and the
 /// ordered SKUs (the RN app's OrderManagementScreen). The order is saved on the phone as it's
 /// edited, so leaving and coming back keeps it.
 class OrderManagementScreen extends StatefulWidget {
@@ -124,187 +124,241 @@ class _OrderManagementScreenState extends State<OrderManagementScreen> {
   Widget build(BuildContext context) {
     final currentShipTo = _shipTos.where((s) => s.address == _draft.shipToAddress).isEmpty ? null : _draft.shipToAddress;
     final officeIds = _offices.map((o) => (o['sap_officeId'] ?? '').toString()).toSet();
+    final cases = _draft.lines.fold<int>(0, (s, l) => s + l.quantity);
+    final discounts = _draft.lines.fold<num>(0, (s, l) => s + l.discountTotal.abs() * l.quantity);
+    final date = _draft.deliveryDate;
     return Scaffold(
-      appBar: AppBar(title: const Text('Order Management')),
-      body: ListView(
-        padding: const EdgeInsets.all(12),
+      body: Column(
         children: [
-          Text(widget.ctx.text('outlet_name'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            key: const Key('shipTo'),
-            isExpanded: true,
-            initialValue: currentShipTo,
-            decoration: const InputDecoration(labelText: 'Ship To'),
-            items: [
-              for (final s in _shipTos)
-                DropdownMenuItem(value: s.address, child: Text(s.address, overflow: TextOverflow.ellipsis)),
-            ],
-            onChanged: (v) {
-              final s = _shipTos.firstWhere((s) => s.address == v);
-              _draft.shipToAddress = s.address;
-              _draft.shipToPartner = s.partnerNumber;
-              _changed();
-            },
+          PageHeader(
+            title: 'Sales order',
+            subtitle: '${widget.ctx.text('outlet_name')} · ${widget.ctx.customerNumber}',
+            onBack: () => Navigator.of(context).maybePop(),
+            trailing: const StatusPill('Works offline'),
           ),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            key: const Key('distributionCenter'),
-            isExpanded: true,
-            initialValue: officeIds.contains(_draft.distributionCenter) ? _draft.distributionCenter : null,
-            decoration: const InputDecoration(labelText: 'Distribution Center'),
-            items: [
-              for (final o in _offices)
-                DropdownMenuItem(
-                  value: (o['sap_officeId'] ?? '').toString(),
-                  child: Text('${o['sap_officeId']} - ${o['desc'] ?? ''}'),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+              children: [
+                const Text('Delivery details', style: AppText.section),
+                const SizedBox(height: 8),
+                SfaCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      LabeledField(
+                        label: 'Ship to',
+                        child: DropdownButtonFormField<String>(
+                          key: const Key('shipTo'),
+                          isExpanded: true,
+                          initialValue: currentShipTo,
+                          decoration: const InputDecoration(isDense: true),
+                          items: [
+                            for (final s in _shipTos)
+                              DropdownMenuItem(value: s.address, child: Text(s.address, overflow: TextOverflow.ellipsis)),
+                          ],
+                          onChanged: (v) {
+                            final s = _shipTos.firstWhere((s) => s.address == v);
+                            _draft.shipToAddress = s.address;
+                            _draft.shipToPartner = s.partnerNumber;
+                            _changed();
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      LabeledField(
+                        label: 'Distribution center',
+                        child: DropdownButtonFormField<String>(
+                          key: const Key('distributionCenter'),
+                          isExpanded: true,
+                          initialValue: officeIds.contains(_draft.distributionCenter) ? _draft.distributionCenter : null,
+                          decoration: const InputDecoration(isDense: true),
+                          items: [
+                            for (final o in _offices)
+                              DropdownMenuItem(
+                                value: (o['sap_officeId'] ?? '').toString(),
+                                child: Text('${o['sap_officeId']} · ${o['desc'] ?? ''}', overflow: TextOverflow.ellipsis),
+                              ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) _setDistributionCenter(v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SegmentedButton<OrderType>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(value: OrderType.delivery, label: Text('Delivery')),
+                          ButtonSegment(value: OrderType.pickUp, label: Text('Pick up')),
+                        ],
+                        selected: {_draft.orderType},
+                        onSelectionChanged: (s) {
+                          _draft.orderType = s.first;
+                          if (_draft.orderType == OrderType.delivery) _draft.pickupSelected = false;
+                          _changed();
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      LabeledField(
+                        label: _draft.orderType == OrderType.delivery ? 'Delivery date' : 'Pick-up date',
+                        child: OutlinedButton.icon(
+                          key: const Key('deliveryDate'),
+                          style: OutlinedButton.styleFrom(
+                            alignment: Alignment.centerLeft,
+                            minimumSize: const Size.fromHeight(48),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                          ),
+                          onPressed: _pickDate,
+                          icon: const Icon(Icons.event, color: AppColors.primary),
+                          label: Text(date == null ? 'Choose a date' : DateFormat('EEEE, d MMMM y').format(date)),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-            ],
-            onChanged: (v) {
-              if (v != null) _setDistributionCenter(v);
-            },
-          ),
-          const SizedBox(height: 12),
-          SegmentedButton<OrderType>(
-            segments: const [
-              ButtonSegment(value: OrderType.delivery, label: Text('Delivery')),
-              ButtonSegment(value: OrderType.pickUp, label: Text('Pick Up')),
-            ],
-            selected: {_draft.orderType},
-            onSelectionChanged: (s) {
-              _draft.orderType = s.first;
-              if (_draft.orderType == OrderType.delivery) _draft.pickupSelected = false;
-              _changed();
-            },
-          ),
-          const SizedBox(height: 8),
-          ListTile(
-            key: const Key('deliveryDate'),
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.event),
-            title: Text(_draft.orderType == OrderType.delivery ? 'Delivery Date' : 'Pick Up Date'),
-            subtitle: Text(_draft.deliveryDate == null ? '-' : DateFormat('MMMM d, y (EEEE)').format(_draft.deliveryDate!)),
-            trailing: const Icon(Icons.edit_calendar),
-            onTap: _pickDate,
-          ),
-          const Divider(),
-          Row(
-            children: [
-              const Expanded(child: Text('Orders', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
-              FilledButton.icon(
-                key: const Key('addOrder'),
-                onPressed: _addOrder,
-                icon: const Icon(Icons.add),
-                label: const Text('Add Order'),
-              ),
-            ],
-          ),
-          if (_draft.lines.isEmpty)
-            const Padding(padding: EdgeInsets.all(24), child: Text('No orders yet.', textAlign: TextAlign.center)),
-          for (final line in _draft.lines) _LineTile(key: ValueKey(line.sapNumber), line: line, onChanged: _changed, onRemove: () {
-            _draft.removeLine(line.sapNumber);
-            _changed();
-          }),
-          const Divider(),
-          Row(
-            children: [
-              const Expanded(child: Text('Total', style: TextStyle(fontWeight: FontWeight.w800))),
-              Text('₱ ${numberWithDecimals(_draft.listTotal)}',
-                  key: const Key('orderTotal'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-            ],
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(child: Text('Order items · ${_draft.lines.length}', style: AppText.section)),
+                    FilledButton.icon(
+                      key: const Key('addOrder'),
+                      style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+                      onPressed: _addOrder,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add SKU'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (_draft.lines.isEmpty)
+                  const SfaCard(
+                    child: Text('No items yet. Add the SKUs the customer orders.', style: AppText.caption),
+                  ),
+                for (final line in _draft.lines) ...[
+                  _LineTile(
+                    key: ValueKey(line.sapNumber),
+                    line: line,
+                    onChanged: _changed,
+                    onRemove: () {
+                      _draft.removeLine(line.sapNumber);
+                      _changed();
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ],
+            ),
           ),
         ],
       ),
       bottomNavigationBar: BottomBar(
-        child: Padding(
-          padding: EdgeInsets.zero,
-          child: FilledButton(key: const Key('orderNext'), onPressed: _next, child: const Text('Next')),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text('$cases ${cases == 1 ? 'case' : 'cases'} · ${_draft.lines.length} SKU${_draft.lines.length == 1 ? '' : 's'}',
+                      style: AppText.caption.copyWith(fontSize: 13)),
+                ),
+                Text('Discounts − ₱ ${numberWithDecimals(discounts)}', style: AppText.caption.copyWith(fontSize: 13)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Estimated total', style: AppText.caption),
+                      Text('₱ ${numberWithDecimals(_draft.listTotal)}', key: const Key('orderTotal'), style: AppText.display(24)),
+                    ],
+                  ),
+                ),
+                FilledButton(key: const Key('orderNext'), onPressed: _next, child: const Text('Review order')),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _LineTile extends StatefulWidget {
+class _LineTile extends StatelessWidget {
   const _LineTile({super.key, required this.line, required this.onChanged, required this.onRemove});
   final OrderLine line;
   final VoidCallback onChanged;
   final VoidCallback onRemove;
 
   @override
-  State<_LineTile> createState() => _LineTileState();
-}
-
-class _LineTileState extends State<_LineTile> {
-  late final TextEditingController _qty = TextEditingController(text: widget.line.quantity.toString());
-
-  @override
-  void didUpdateWidget(covariant _LineTile oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (jsParseInt(_qty.text) != widget.line.quantity) _qty.text = widget.line.quantity.toString();
-  }
-
-  @override
-  void dispose() {
-    _qty.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final l = widget.line;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(child: Text(l.description, style: const TextStyle(fontWeight: FontWeight.w700))),
-                IconButton(icon: const Icon(Icons.delete_outline, color: AppColors.red2), onPressed: widget.onRemove),
-              ],
-            ),
-            Row(
+    final l = line;
+    final short = l.isOutOfStock == '1';
+    return SfaCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(l.description, style: AppText.strong),
+                    const SizedBox(height: 3),
+                    Text(
+                      'SAP ${l.sapNumber.replaceFirst(RegExp(r'^0+'), '')} · ${l.unit} · ₱ ${numberWithDecimals(l.wsp)}'
+                      '${l.discountTotal != 0 ? ' less ₱ ${numberWithDecimals(l.discountTotal.abs())}' : ''}',
+                      style: AppText.caption,
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Remove',
+                icon: const Icon(Icons.delete_outline, color: AppColors.danger),
+                onPressed: onRemove,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Row(
               children: [
                 Expanded(
-                  child: Text('${l.unit}  @ ${numberWithDecimals(l.wsp)}'
-                      '${l.discountTotal != 0 ? '  less ${numberWithDecimals(l.discountTotal.abs())}' : ''}'),
-                ),
-                SizedBox(
-                  width: 70,
-                  child: TextField(
-                    key: Key('lineQty-${l.sapNumber}'),
-                    controller: _qty,
-                    textAlign: TextAlign.center,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(isDense: true),
-                    onChanged: (v) {
-                      final q = jsParseInt(v);
-                      if (q > 0) {
-                        l.quantity = q;
-                        widget.onChanged();
-                      }
-                    },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      StatusPill(short ? 'Only ${l.netInventory} in stock' : 'Stock ${l.netInventory}',
+                          tone: short ? Tone.warning : Tone.neutral),
+                      const SizedBox(height: 6),
+                      Text('₱ ${numberWithDecimals(l.listTotal)}', style: AppText.display(15)),
+                    ],
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Expanded(
-                  child: l.isOutOfStock == '1'
-                      ? Text('Out of stock (available: ${l.netInventory})',
-                          style: const TextStyle(color: AppColors.red2, fontSize: 12))
-                      : Text('Available: ${l.netInventory}', style: const TextStyle(color: AppColors.grayLight, fontSize: 12)),
+                QtyStepper(
+                  value: l.quantity,
+                  fieldKey: Key('lineQty-${l.sapNumber}'),
+                  // 0 / empty while typing is ignored; the bin removes the line.
+                  onChanged: (q) {
+                    if (q > 0) {
+                      l.quantity = q;
+                      onChanged();
+                    }
+                  },
                 ),
-                Text(numberWithDecimals(l.listTotal), style: const TextStyle(fontWeight: FontWeight.w700)),
               ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

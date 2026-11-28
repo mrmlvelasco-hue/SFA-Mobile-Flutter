@@ -16,6 +16,7 @@ import 'call_navigation.dart';
 import 'call_rules.dart';
 import 'call_state.dart';
 import 'feedback_screen.dart';
+import 'order_details_screen.dart';
 import 'start_call_photo_screen.dart';
 import 'order_management_screen.dart';
 import 'outlet_inventory_screen.dart';
@@ -101,6 +102,16 @@ class CustomerScreen extends StatelessWidget {
                 if (record != null && record.orderStatus != OrderStatus.none) ...[
                   const SizedBox(height: 12),
                   _OrderStatusBanner(record: record),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      key: const Key('viewOrder'),
+                      onPressed: () => pushCallScreen(
+                          context, OrderDetailsScreen(record: record, outletName: call.outletName)),
+                      icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                      label: const Text('View order'),
+                    ),
+                  ),
                 ],
               ],
             ),

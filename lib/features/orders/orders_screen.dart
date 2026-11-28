@@ -8,6 +8,7 @@ import '../../core/ui.dart';
 import '../calls/call_navigation.dart';
 import '../calls/call_state.dart';
 import '../calls/customer_screen.dart';
+import '../calls/order_details_screen.dart';
 import '../calls/order_draft.dart';
 import '../route_calls/route_call.dart';
 import '../route_calls/route_call_state.dart';
@@ -102,7 +103,10 @@ class _OrderTile extends StatelessWidget {
     ].join(' · ');
     return SfaCard(
       key: Key('order-${record.customerNumber}'),
-      onTap: call == null ? null : () => pushCallScreen(context, CustomerScreen(call: call!), name: customerRouteName),
+      onTap: () => record.hasOrder || record.orderStatus == OrderStatus.failed
+          ? pushCallScreen(context,
+              OrderDetailsScreen(record: record, outletName: call?.outletName ?? record.customerNumber))
+          : (call == null ? null : pushCallScreen(context, CustomerScreen(call: call!), name: customerRouteName)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

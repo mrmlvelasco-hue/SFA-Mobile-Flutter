@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
 import '../../core/ui.dart';
 import 'call_navigation.dart';
@@ -63,36 +64,52 @@ class _SignatureScreenState extends State<SignatureScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Digital Signature')),
-      body: ListView(
-        padding: const EdgeInsets.all(12),
+      body: Column(
         children: [
-          Text(widget.ctx.text('outlet_name'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-          Text('Total Estimated Amount: ₱ ${numberWithDecimals(widget.draft.totalEstimated)}'),
-          const SizedBox(height: 12),
-          const Text('Customer Signature'),
-          const SizedBox(height: 6),
-          SignaturePad(key: const Key('signaturePad'), controller: _signature),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(onPressed: _signature.clear, icon: const Icon(Icons.clear), label: const Text('Clear')),
+          PageHeader(
+            title: 'Customer signature',
+            subtitle: widget.ctx.text('outlet_name'),
+            onBack: _sending ? null : () => Navigator.of(context).maybePop(),
           ),
-          TextField(
-            key: const Key('remarks'),
-            controller: _remarks,
-            maxLines: 3,
-            decoration: const InputDecoration(labelText: 'Remarks', border: OutlineInputBorder()),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+              children: [
+                SfaCard(
+                  child: Row(
+                    children: [
+                      const Expanded(child: Text('Estimated total', style: AppText.caption)),
+                      Text('₱ ${numberWithDecimals(widget.draft.totalEstimated)}', style: AppText.display(20)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    const Expanded(child: Text('Customer signature', style: AppText.section)),
+                    TextButton.icon(onPressed: _signature.clear, icon: const Icon(Icons.refresh, size: 18), label: const Text('Clear')),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                SignaturePad(key: const Key('signaturePad'), controller: _signature),
+                const SizedBox(height: 6),
+                const Text('Ask the customer to sign inside the box to confirm the order.', style: AppText.caption),
+                const SizedBox(height: 16),
+                LabeledField(
+                  label: 'Remarks (optional)',
+                  child: TextField(key: const Key('remarks'), controller: _remarks, maxLines: 3),
+                ),
+              ],
+            ),
           ),
         ],
       ),
       bottomNavigationBar: BottomBar(
-        child: Padding(
-          padding: EdgeInsets.zero,
-          child: FilledButton(
-            key: const Key('submitOrder'),
-            onPressed: _sending ? null : _submit,
-            child: Text(_sending ? 'Sending...' : 'Submit Order'),
-          ),
+        child: FilledButton.icon(
+          key: const Key('submitOrder'),
+          onPressed: _sending ? null : _submit,
+          icon: const Icon(Icons.send),
+          label: Text(_sending ? 'Sending...' : 'Submit order'),
         ),
       ),
     );

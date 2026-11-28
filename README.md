@@ -5,6 +5,32 @@ Flutter rewrite of the SFA sales-force-automation mobile app. The previous mobil
 backend contract, not a direct code port. It talks to the Python/FastAPI backend in the
 `SFA-API` repo's `/api/v1` routes.
 
+## Order entry restyled, GPS required, Start call photo, no-order feedback (2026-11-28)
+
+- **Order entry** now follows the mockups from start to submit: **Sales order** (delivery details
+  card -- ship to, distribution center, Delivery / Pick up, date -- then item cards with a
+  − qty + stepper, stock pill and line total; footer with cases, discounts, estimated total and
+  **Review order**), **Add SKU** (unchanged), **Discounts** (pick-up, rebate, promos as cards),
+  **Review order** (delivery details, items, amounts; Submit), **Customer signature** (pad,
+  remarks, **Submit order**). **Outlet inventory** uses the same cards and steppers with
+  Fulls / Empties.
+- **Order details**: tap an order in the Orders tab (or **View order** on the call screen) to see
+  it read-only -- status (Sent / Waiting to sync / Not accepted), delivery, items, amounts, and the
+  call (times, geofence result, Start call photo).
+- **GPS required** (`LOCATION_GPS_REQUIRED`, on by default): while the app runs with location off
+  or not allowed, a full screen asks to turn it on / allow it (opens the settings) and goes away
+  by itself once it is on.
+- **Start call photo** (`START_CALL_PHOTO_REQUIRED`, on by default): after the location/geofence
+  check, Start call opens the camera (no gallery); **Use photo** starts the call, **Retake** tries
+  again, back = no call. The photo (`START_CALL_PHOTO_MAX_SIZE_PX`, `_QUALITY`) uploads in the
+  background to `route/start-call-photo` with the call's location and time, queued while offline.
+- **No-order feedback**: End call without an order asks for the reason (the download's
+  `feedback_reasons`, e.g. Owner Absent, Enough Stock) and sends `route/feedback` like the RN
+  app; the route list shows the customer as **Feedback**.
+
+After pulling: `flutter pub get` (adds `image_picker`) and `dart run tool/patch_platform_files.dart`
+again (adds the iOS camera reason; Android needs nothing new).
+
 ## Route map, location and geofence (2026-11-28)
 
 - **Route map**: the map button at the top of the Route tab switches the list to a map of the same

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/app_colors.dart';
+import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
 import '../../core/ui.dart';
 import '../master_data/master_data_state.dart';
@@ -85,87 +85,124 @@ class _MiscDiscountScreenState extends State<MiscDiscountScreen> {
   Widget build(BuildContext context) {
     final pickup = _draft.availablePickupDiscount;
     final rebate = _selectedRebate;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Misc Discount')),
-      body: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          const Text('Pick-up Discount', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-          if (_draft.orderType != OrderType.pickUp)
-            const Padding(padding: EdgeInsets.all(8), child: Text('Only for Pick Up orders.'))
-          else if (pickup == 0)
-            const Padding(padding: EdgeInsets.all(8), child: Text('No pick-up discount for these SKUs.'))
-          else
-            CheckboxListTile(
-              key: const Key('pickupDiscount'),
-              value: _draft.pickupSelected,
-              title: Text('₱ ${numberWithDecimals(pickup)}'),
-              onChanged: (v) => setState(() => _draft.pickupSelected = v ?? false),
-            ),
-          const Divider(),
-          const Text('Rebate', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-          if (_rebates.isEmpty)
-            const Padding(padding: EdgeInsets.all(8), child: Text('No rebate available for this customer.'))
-          else ...[
-            DropdownButtonFormField<String>(
-              key: const Key('rebateCode'),
-              isExpanded: true,
-              initialValue: _draft.rebateCode.isEmpty ? null : _draft.rebateCode,
-              decoration: const InputDecoration(labelText: 'Rebate'),
-              items: [
-                for (final r in _rebates)
-                  DropdownMenuItem(value: r.number, child: Text('${r.number} - balance ${numberWithDecimals(r.balance)}')),
-              ],
-              onChanged: (v) => setState(() => _draft.rebateCode = v ?? ''),
-            ),
-            TextField(
-              key: const Key('rebateClaim'),
-              controller: _claim,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-              decoration: InputDecoration(
-                labelText: 'Amount to claim',
-                errorText: rebate != null && _claim.text.isNotEmpty && !_rebateValid
-                    ? 'Must be more than 0 and not over the balance (${numberWithDecimals(rebate.balance)})'
-                    : null,
-              ),
-              onChanged: (v) => setState(() => _draft.rebateClaim = jsParseFloat(v.replaceAll(',', ''))),
-            ),
-          ],
-          const Divider(),
-          const Text('Promos', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-          if (_promos.isEmpty)
-            const Padding(padding: EdgeInsets.all(8), child: Text('No promo for this customer.'))
-          else ...[
-            for (final p in _promos)
-              ListTile(
-                dense: true,
-                title: Text((p['promo_desc'] ?? p['description'] ?? p['promo_code'] ?? 'Promo').toString()),
-                subtitle: Text((p['promo_code'] ?? p['group_code'] ?? '').toString()),
-              ),
-            const Text('Promo selection is not ported yet -- these promos are not applied to the order.',
-                style: TextStyle(color: AppColors.red2, fontSize: 12)),
-          ],
-        ],
-      ),
-      bottomNavigationBar: BottomBar(
-        child: Padding(
-          padding: EdgeInsets.zero,
-          child: Row(
+    Widget section(String title, String? note, List<Widget> children) => Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: OutlinedButton(key: const Key('discountSkip'), onPressed: () => _go(skip: true), child: const Text('Skip')),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  key: const Key('discountNext'),
-                  onPressed: _canNext ? () => _go(skip: false) : null,
-                  child: const Text('Next'),
+              Text(title, style: AppText.section),
+              const SizedBox(height: 8),
+              SfaCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (note != null) Text(note, style: AppText.caption),
+                    ...children,
+                  ],
                 ),
               ),
             ],
           ),
+        );
+    return Scaffold(
+      body: Column(
+        children: [
+          PageHeader(
+            title: 'Discounts',
+            subtitle: '${widget.ctx.text('outlet_name')} · net gross ₱ ${numberWithDecimals(_draft.netGross)}',
+            onBack: () => Navigator.of(context).maybePop(),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+              children: [
+                section(
+                  'Pick-up discount',
+                  _draft.orderType != OrderType.pickUp
+                      ? 'Only for Pick up orders.'
+                      : pickup == 0
+                          ? 'No pick-up discount for these SKUs.'
+                          : null,
+                  [
+                    if (_draft.orderType == OrderType.pickUp && pickup != 0)
+                      CheckboxListTile(
+                        key: const Key('pickupDiscount'),
+                        contentPadding: EdgeInsets.zero,
+                        value: _draft.pickupSelected,
+                        title: Text('Apply ₱ ${numberWithDecimals(pickup)}', style: AppText.strong),
+                        onChanged: (v) => setState(() => _draft.pickupSelected = v ?? false),
+                      ),
+                  ],
+                ),
+                section('Rebate', _rebates.isEmpty ? 'No rebate available for this customer.' : null, [
+                  if (_rebates.isNotEmpty) ...[
+                    LabeledField(
+                      label: 'Rebate',
+                      child: DropdownButtonFormField<String>(
+                        key: const Key('rebateCode'),
+                        isExpanded: true,
+                        initialValue: _draft.rebateCode.isEmpty ? null : _draft.rebateCode,
+                        decoration: const InputDecoration(isDense: true),
+                        items: [
+                          for (final r in _rebates)
+                            DropdownMenuItem(
+                                value: r.number, child: Text('${r.number} · balance ₱ ${numberWithDecimals(r.balance)}')),
+                        ],
+                        onChanged: (v) => setState(() => _draft.rebateCode = v ?? ''),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    LabeledField(
+                      label: 'Amount to claim',
+                      child: TextField(
+                        key: const Key('rebateClaim'),
+                        controller: _claim,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+                        decoration: InputDecoration(
+                          isDense: true,
+                          prefixText: '₱ ',
+                          errorText: rebate != null && _claim.text.isNotEmpty && !_rebateValid
+                              ? 'More than 0 and not over the balance (₱ ${numberWithDecimals(rebate.balance)})'
+                              : null,
+                        ),
+                        onChanged: (v) => setState(() => _draft.rebateClaim = jsParseFloat(v.replaceAll(',', ''))),
+                      ),
+                    ),
+                  ],
+                ]),
+                section('Promos', _promos.isEmpty ? 'No promo for this customer.' : null, [
+                  for (final p in _promos)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text((p['promo_desc'] ?? p['description'] ?? p['promo_code'] ?? 'Promo').toString()),
+                      subtitle: Text((p['promo_code'] ?? p['group_code'] ?? '').toString()),
+                    ),
+                  if (_promos.isNotEmpty)
+                    const StatusPill('Promo selection comes in a later update -- not applied', tone: Tone.warning),
+                ]),
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: BottomBar(
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(key: const Key('discountSkip'), onPressed: () => _go(skip: true), child: const Text('Skip')),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 2,
+              child: FilledButton(
+                key: const Key('discountNext'),
+                onPressed: _canNext ? () => _go(skip: false) : null,
+                child: const Text('Apply and review'),
+              ),
+            ),
+          ],
         ),
       ),
     );
