@@ -19,9 +19,11 @@ class OrderSummaryScreen extends StatelessWidget {
   final OrderDraft draft;
 
   Future<void> _submit(BuildContext context) async {
-    final constants = context.read<MasterDataState>().data['constants'];
+    final masterData = context.read<MasterDataState>();
+    final constants = masterData.data['constants'];
     final check = creditCheck(
-      creditTerm: ctx.text('credit_term'),
+      creditTerm: isCodCustomer(ctx.raw) ? 'COD' : ctx.text('credit_term'),
+      creditCheckEnabled: masterData.parameters.creditCheckEnabled,
       creditBalance: jsParseFloat(ctx.raw['credit_balance']),
       allowedOcl: constants is Map ? constants['allowed_ocl'] : null,
       amount: draft.netGross,

@@ -78,7 +78,8 @@ class _OrderManagementScreenState extends State<OrderManagementScreen> {
 
   Future<void> _addOrder() async {
     final masterData = context.read<MasterDataState>();
-    final blocked = addOrderBlockedReason(widget.ctx.raw, _constants(masterData)['allowed_ocl']);
+    final blocked = addOrderBlockedReason(widget.ctx.raw, _constants(masterData)['allowed_ocl'],
+        creditCheckEnabled: masterData.parameters.creditCheckEnabled);
     if (blocked != null) {
       await messageDialog(context, 'Add Order', blocked);
       return;

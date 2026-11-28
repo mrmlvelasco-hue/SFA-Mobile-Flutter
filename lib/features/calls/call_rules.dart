@@ -21,12 +21,20 @@ bool jsTruthy(dynamic value) {
 bool outletInventoryRequired(Map<String, dynamic> routeCall) =>
     !RegExp('NREQ*').hasMatch((routeCall['account_status_desc'] ?? '').toString());
 
-/// Why Add Order is blocked for this customer, or null when it isn't (OrderManagementScreen:
-/// `!allow_ocl && credit_balance <= 0` disables the button).
-String? addOrderBlockedReason(Map<String, dynamic> routeCall, dynamic allowedOcl) {
+/// COD customers pay on delivery, so the credit balance doesn't apply to them (credit_term or
+/// payment_type 'COD', any case / spacing).
+bool isCodCustomer(Map<String, dynamic> routeCall) =>
+    (routeCall['credit_term'] ?? '').toString().trim().toUpperCase() == 'COD' ||
+    (routeCall['payment_type'] ?? '').toString().trim().toUpperCase() == 'COD';
+
+/// Why Add Order is blocked for this customer, or null when it isn't. As the RN
+/// OrderManagementScreen: COD customers can always order; credit customers need Allowed OCL or a
+/// credit balance above 0. [creditCheckEnabled] is ORDER_CREDIT_CHECK_ENABLED.
+String? addOrderBlockedReason(Map<String, dynamic> routeCall, dynamic allowedOcl, {bool creditCheckEnabled = true}) {
+  if (!creditCheckEnabled || isCodCustomer(routeCall)) return null;
   final balance = asNum(routeCall['credit_balance']) ?? 0;
   if (!jsTruthy(allowedOcl) && balance <= 0) {
-    return 'This customer has no remaining credit balance, so orders can\'t be added.';
+    return 'This credit customer has no remaining credit balance, so orders can\'t be added.';
   }
   return null;
 }
@@ -98,8 +106,9 @@ CreditCheck creditCheck({
   required dynamic allowedOcl,
   required num amount,
   required DateTime deliveryDate,
+  bool creditCheckEnabled = true,
 }) {
-  if (creditTerm == 'COD') return const CreditCheck(CreditOutcome.proceed);
+  if (!creditCheckEnabled || creditTerm.trim().toUpperCase() == 'COD') return const CreditCheck(CreditOutcome.proceed);
   final ocl = jsTruthy(allowedOcl);
   final date = '${deliveryDate.month.toString().padLeft(2, '0')}/${deliveryDate.day.toString().padLeft(2, '0')}/${deliveryDate.year}';
   final overLimit =
@@ -125,6 +134,7 @@ CreditCheck creditCheck({
 /// Metres between two points -- the RN app's sphericalLawOfCosinesDistance (Earth radius 6371 km,
 /// rounded to 2 decimals), so recorded deviations match the old app's.
 double sphericalLawOfCosinesDistance(double lat1, double lon1, double lat2, double lon2) {
+  if (lat1 == lat2 && lon1 == lon2) return 0; // acos(~1) gives a few cm of rounding noise
   double rad(double v) => v * math.pi / 180;
   final cosine = math.sin(rad(lat1)) * math.sin(rad(lat2)) +
       math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.cos(rad(lon2) - rad(lon1));
@@ -171,7 +181,7 @@ GeofenceCheck checkGeofence({
 }) {
   final geo = customerGeo(routeCall);
   final hasFix = fixLat != null && fixLng != null;
-  final distance = (geo != null && hasFix) ? sphericalLawOfCosinesDistance(fixLat!, fixLng!, geo.lat, geo.lng) : null;
+  final distance = (geo != null && hasFix) ? sphericalLawOfCosinesDistance(fixLat, fixLng, geo.lat, geo.lng) : null;
   final inside = distance == null ? null : distance <= radiusM;
   if (!enabled) return GeofenceCheck(allowed: true, distanceM: distance, inside: inside);
   if (geo == null) {

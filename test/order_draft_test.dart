@@ -192,6 +192,13 @@ void main() {
       expect(addOrderBlockedReason({'credit_balance': 0}, ''), isNotNull);
       expect(addOrderBlockedReason({'credit_balance': 0}, '1'), isNull);
       expect(addOrderBlockedReason({'credit_balance': 10}, ''), isNull);
+      // COD customers always order, whatever the balance (E.P. Mercado: COD, balance -26.9M).
+      expect(addOrderBlockedReason({'credit_term': 'COD', 'payment_type': 'COD', 'credit_balance': -26878839.54}, ''), isNull);
+      expect(addOrderBlockedReason({'credit_term': ' cod ', 'credit_balance': 0}, ''), isNull);
+      expect(addOrderBlockedReason({'credit_term': 'R030', 'payment_type': 'COD', 'credit_balance': 0}, ''), isNull);
+      expect(addOrderBlockedReason({'credit_term': 'R030', 'payment_type': 'Credit', 'credit_balance': 0}, ''), isNotNull);
+      // ORDER_CREDIT_CHECK_ENABLED off: nobody is blocked.
+      expect(addOrderBlockedReason({'credit_term': 'R030', 'credit_balance': 0}, '', creditCheckEnabled: false), isNull);
     });
 
     test('credit check', () {
@@ -203,6 +210,8 @@ void main() {
       expect(check('R030', 100, '', 150), CreditOutcome.blocked);
       expect(check('R030', 100, '1', 150), CreditOutcome.warnThenProceed);
       expect(check('R030', 0, '1', 10), CreditOutcome.warnThenProceed);
+      expect(creditCheck(creditTerm: 'R030', creditBalance: 0, allowedOcl: '', amount: 1, deliveryDate: DateTime(2026, 11, 21), creditCheckEnabled: false).outcome,
+          CreditOutcome.proceed);
       expect(creditCheck(creditTerm: 'R030', creditBalance: 0, allowedOcl: '1', amount: 1, deliveryDate: DateTime(2026, 11, 21))
           .message, contains('11/21/2026'));
     });

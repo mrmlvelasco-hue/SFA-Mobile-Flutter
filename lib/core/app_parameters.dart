@@ -56,6 +56,9 @@ class AppParameters {
   bool get gpsRequired => _bool('LOCATION_GPS_REQUIRED', true);
 
   /// Start call asks for a photo of the outlet first.
+  /// ORDER_CREDIT_CHECK_ENABLED: credit customers are checked against credit balance / Allowed OCL.
+  bool get creditCheckEnabled => _bool('ORDER_CREDIT_CHECK_ENABLED', true);
+
   bool get startCallPhotoRequired => _bool('START_CALL_PHOTO_REQUIRED', true);
 
   int get startCallPhotoMaxSizePx => _int('START_CALL_PHOTO_MAX_SIZE_PX', 1280).clamp(480, 2560).toInt();

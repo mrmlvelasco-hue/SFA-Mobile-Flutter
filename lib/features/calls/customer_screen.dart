@@ -129,6 +129,7 @@ class CustomerScreen extends StatelessWidget {
     final params = context.read<MasterDataState>().parameters;
     final location = LocationService.instance;
     while (true) {
+      if (!context.mounted) return;
       final result = await withProgress(context, 'Getting your location...',
           location.current(timeout: params.fixTimeout, maxAge: Duration.zero));
       if (!context.mounted) return;
