@@ -51,4 +51,14 @@ class AppParameters {
   Duration get fixTimeout => Duration(seconds: _int('LOCATION_FIX_TIMEOUT_SECONDS', 20).clamp(5, 120).toInt());
 
   Duration get fixMaxAge => Duration(seconds: _int('LOCATION_FIX_MAX_AGE_SECONDS', 120).clamp(0, 3600).toInt());
+
+  /// The app needs location on and allowed the whole time it runs (blocking screen otherwise).
+  bool get gpsRequired => _bool('LOCATION_GPS_REQUIRED', true);
+
+  /// Start call asks for a photo of the outlet first.
+  bool get startCallPhotoRequired => _bool('START_CALL_PHOTO_REQUIRED', true);
+
+  int get startCallPhotoMaxSizePx => _int('START_CALL_PHOTO_MAX_SIZE_PX', 1280).clamp(480, 2560).toInt();
+
+  int get startCallPhotoQuality => _int('START_CALL_PHOTO_QUALITY', 70).clamp(30, 100).toInt();
 }

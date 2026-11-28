@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:sfa_mobile/core/app_parameters.dart';
 import 'package:sfa_mobile/core/location_service.dart';
 import 'package:sfa_mobile/core/offline_store.dart';
+import 'package:sfa_mobile/core/photo_service.dart';
 import 'package:sfa_mobile/core/outbox.dart';
 import 'package:sfa_mobile/features/calls/call_navigation.dart';
 import 'package:sfa_mobile/features/calls/call_state.dart';
@@ -49,19 +50,29 @@ Map<String, dynamic> _data() => {
         {'customer_number': 'C1', 'partner_func': 'Ship-To-Party', 'customer_partner': 'C1', 'address': 'ALABANG ZAPOTE RD.'},
       ],
       'rebates': [],
+      'feedback_reasons': [
+        {'id': 1, 'reason_code': 'OA', 'reason_desc': 'Owner Absent'},
+        {'id': 2, 'reason_code': 'ES', 'reason_desc': 'Enough Stock'},
+      ],
       'outlets': {},
     };
 
 Future<(CallState, FakeOutbox)> _pump(WidgetTester tester, String accountStatus,
-    {Map<String, dynamic> parameters = const {}, double? geoLat, double? geoLng, FakeLocationService? location}) async {
+    {Map<String, dynamic> parameters = const {},
+    double? geoLat,
+    double? geoLng,
+    FakeLocationService? location,
+    FakePhotoService? photos}) async {
   LocationService.instance = location ?? FakeLocationService();
+  PhotoService.instance = photos ?? FakePhotoService();
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.5;
   addTearDown(tester.view.reset);
   final auth = signedInAuth();
   final masterData = MasterDataState(auth: auth, repository: FakeMasterDataRepository(), store: InMemoryOfflineStore())
     ..data = _data()
-    ..parameters = AppParameters(parameters)
+    // The photo step is tested on its own below; the other tests skip it.
+    ..parameters = AppParameters({'START_CALL_PHOTO_REQUIRED': false, ...parameters})
     ..dcInventory = {
       '2130': [
         {'sales_office': '2130', 'sku_desc': 'Cola 8oz', 'net_inventory': '40'}
@@ -222,5 +233,63 @@ void main() {
       expect(calls.isOngoing('C1'), isTrue);
       expect(calls.record('C1')!.startAccuracyM, 350);
     });
+  });
+
+  group('Start call photo', () {
+    const photoOn = {'START_CALL_PHOTO_REQUIRED': true};
+
+    testWidgets('takes a photo, starts the call and uploads it', (tester) async {
+      final photos = FakePhotoService();
+      final (calls, outbox) = await _pump(tester, 'Active', parameters: photoOn, photos: photos);
+      await tester.tap(find.byKey(const Key('startCall')));
+      await tester.pumpAndSettle();
+      expect(find.text('Start call photo'), findsOneWidget);
+      expect(find.byKey(const Key('photoPreview')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('usePhoto')));
+      await tester.pumpAndSettle();
+      expect(calls.isOngoing('C1'), isTrue);
+      await calls.lastPhotoUpload;
+      expect(outbox.posted, ['/api/v1/route/start-call-photo']);
+      final body = outbox.bodies.single;
+      expect(body['customer_number'], 'C1');
+      expect(body['control_number'], 'CN1');
+      expect(body['lat'], 14.4231);
+      expect((body['photo'] as String).startsWith('data:image/jpeg;base64,'), isTrue);
+      expect(calls.record('C1')!.photoId, body['mobile_photo_id']);
+    });
+
+    testWidgets('no photo: the call does not start', (tester) async {
+      final (calls, outbox) = await _pump(tester, 'Active', parameters: photoOn, photos: FakePhotoService(cancel: true));
+      await tester.tap(find.byKey(const Key('startCall')));
+      await tester.pumpAndSettle();
+      expect(find.text('No photo yet.'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(calls.record('C1'), isNull);
+      expect(outbox.posted, isEmpty);
+    });
+  });
+
+  testWidgets('End call without an order asks for the no-order reason and sends it', (tester) async {
+    final (calls, outbox) = await _pump(tester, 'Active');
+    await tester.tap(find.byKey(const Key('startCall')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('endCall')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('No-order feedback'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('reason-ES')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('saveFeedback')));
+    await tester.pumpAndSettle();
+
+    expect(outbox.posted, ['/api/v1/route/feedback']);
+    expect(outbox.bodies.single['reason_code'], 'ES');
+    expect(outbox.bodies.single['reason_desc'], 'Enough Stock');
+    expect(outbox.bodies.single['item_number'], '000020');
+    expect(calls.isCompleted('C1'), isTrue);
+    expect(calls.record('C1')!.hasFeedback, isTrue);
+    expect(find.text('open'), findsOneWidget); // back on the screen the call was opened from
   });
 }

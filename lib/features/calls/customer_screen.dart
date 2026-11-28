@@ -7,6 +7,7 @@ import '../../core/app_colors.dart';
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
 import '../../core/location_service.dart';
+import '../../core/photo_service.dart';
 import '../../core/ui.dart';
 import '../master_data/master_data_state.dart';
 import '../placeholder/coming_soon_screen.dart';
@@ -14,6 +15,8 @@ import '../route_calls/route_call.dart';
 import 'call_navigation.dart';
 import 'call_rules.dart';
 import 'call_state.dart';
+import 'feedback_screen.dart';
+import 'start_call_photo_screen.dart';
 import 'order_management_screen.dart';
 import 'outlet_inventory_screen.dart';
 
@@ -127,7 +130,12 @@ class CustomerScreen extends StatelessWidget {
         final choice = await _locationProblem(context, result, canSkip: true);
         if (choice == _Retry.retry) continue;
         if (choice != _Retry.skip || !context.mounted) return;
-        await calls.startCall(ctx.customerNumber);
+        CapturedPhoto? photo;
+        if (params.startCallPhotoRequired) {
+          photo = await pushCallScreen<CapturedPhoto>(context, StartCallPhotoScreen(ctx: ctx));
+          if (photo == null) return;
+        }
+        await calls.startCall(ctx.customerNumber, photo: photo, routeCall: ctx.raw);
         return;
       }
       if (fix.accuracyM > params.maxAccuracyM) {
@@ -156,7 +164,14 @@ class CustomerScreen extends StatelessWidget {
         if (retry) continue;
         return;
       }
-      await calls.startCall(ctx.customerNumber, fix: fix, isInsideGeo: check.inside, deviationM: check.distanceM);
+      CapturedPhoto? photo;
+      if (params.startCallPhotoRequired) {
+        if (!context.mounted) return;
+        photo = await pushCallScreen<CapturedPhoto>(context, StartCallPhotoScreen(ctx: ctx));
+        if (photo == null) return; // no photo, no call
+      }
+      await calls.startCall(ctx.customerNumber,
+          fix: fix, isInsideGeo: check.inside, deviationM: check.distanceM, photo: photo, routeCall: ctx.raw);
       return;
     }
   }
@@ -207,14 +222,20 @@ class CustomerScreen extends StatelessWidget {
   Future<void> _end(BuildContext context, CallContext ctx, CallState calls) async {
     final record = calls.record(ctx.customerNumber);
     final withOrder = record?.hasOrder ?? false;
-    final message = withOrder
-        ? 'End the call with ${ctx.text('outlet_name')}?'
-        : 'No order was sent for this call. End it without an order?\n\n'
-            '(The RN app asks for a no-order reason here -- the Feedback screen is not ported yet, '
-            'so the call is ended on this phone only.)';
-    if (!await confirmDialog(context, 'End call', message)) return;
+    if (!withOrder) {
+      // As in the RN app: no order -> the no-order feedback, which ends the call.
+      if (!await confirmDialog(context, 'End call', 'No order was sent for this call. Give the reason and end the call?',
+          ok: 'Continue')) {
+        return;
+      }
+      if (!context.mounted) return;
+      final done = await pushCallScreen<bool>(context, FeedbackScreen(ctx: ctx));
+      if (done == true && context.mounted) Navigator.of(context).pop();
+      return;
+    }
+    if (!await confirmDialog(context, 'End call', 'End the call with ${ctx.text('outlet_name')}?')) return;
     if (!context.mounted) return;
-    final endFix = withOrder ? await endOfCallFix(context) : null; // end-call is only sent with an order
+    final endFix = await endOfCallFix(context);
     final result = await calls.endCall(ctx.raw, endFix: endFix);
     if (!context.mounted) return;
     if (result != null && !result.queued && !result.envelope.isSuccess) {

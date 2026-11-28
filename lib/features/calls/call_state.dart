@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/formatting.dart';
 import '../../core/location_service.dart';
 import '../../core/offline_store.dart';
+import '../../core/photo_service.dart';
 import '../../core/outbox.dart';
 import '../../core/safe_notifier.dart';
 import '../auth/auth_state.dart';
@@ -24,6 +25,10 @@ class CallRecord {
     this.startAccuracyM,
     this.isInsideGeo,
     this.deviationM,
+    this.photoId,
+    this.photoPath,
+    this.feedbackCode,
+    this.feedbackDesc,
     this.endTime,
     this.outletInventoryDay,
     this.outletCounts,
@@ -48,6 +53,14 @@ class CallRecord {
   /// location (both null when either point was unknown).
   final bool? isInsideGeo;
   final double? deviationM;
+
+  /// The Start call photo: its upload id and where the camera saved it (null: no photo).
+  final String? photoId;
+  final String? photoPath;
+
+  /// The no-order reason given at End call (Feedback screen).
+  String? feedbackCode;
+  String? feedbackDesc;
   String? endTime;
 
   /// 'yyyy-MM-dd' of the last outlet inventory save -- Add Order needs today's.
@@ -63,6 +76,9 @@ class CallRecord {
 
   bool get hasOrder => orderStatus == OrderStatus.submitted || orderStatus == OrderStatus.queued;
 
+  /// Ended without an order, with a no-order reason.
+  bool get hasFeedback => (feedbackCode ?? '').isNotEmpty;
+
   Map<String, dynamic> toJson() => {
         'customer_number': customerNumber,
         'status': status.name,
@@ -72,6 +88,10 @@ class CallRecord {
         'start_accuracy_m': startAccuracyM,
         'is_inside_geo': isInsideGeo,
         'deviation_m': deviationM,
+        'photo_id': photoId,
+        'photo_path': photoPath,
+        'feedback_code': feedbackCode,
+        'feedback_desc': feedbackDesc,
         'end_time': endTime,
         'outlet_inventory_day': outletInventoryDay,
         'outlet_counts': outletCounts,
@@ -90,6 +110,10 @@ class CallRecord {
         startAccuracyM: asNum(j['start_accuracy_m'])?.toDouble(),
         isInsideGeo: j['is_inside_geo'] is bool ? j['is_inside_geo'] as bool : null,
         deviationM: asNum(j['deviation_m'])?.toDouble(),
+        photoId: j['photo_id']?.toString(),
+        photoPath: j['photo_path']?.toString(),
+        feedbackCode: j['feedback_code']?.toString(),
+        feedbackDesc: j['feedback_desc']?.toString(),
         endTime: j['end_time']?.toString(),
         outletInventoryDay: j['outlet_inventory_day']?.toString(),
         outletCounts: j['outlet_counts'] is Map ? Map<String, dynamic>.from(j['outlet_counts'] as Map) : null,
@@ -145,9 +169,17 @@ class CallState extends ChangeNotifier with SafeNotifier {
   /// Start Call -- refused while another customer's call is ongoing (the RN button is disabled).
   /// Nothing is sent to the server at the start; the time, place ([fix]) and geofence result go
   /// with the order. The screen gets the fix and checks the geofence first (see call_rules.dart).
-  Future<bool> startCall(String customerNumber, {GeoFix? fix, bool? isInsideGeo, double? deviationM}) async {
+  ///
+  /// With a [photo] (START_CALL_PHOTO_REQUIRED), the photo is uploaded in the background
+  /// (route/start-call-photo, queued when offline); [routeCall] gives its control/item/call date.
+  Future<bool> startCall(String customerNumber,
+      {GeoFix? fix, bool? isInsideGeo, double? deviationM, CapturedPhoto? photo, Map<String, dynamic>? routeCall}) async {
     final other = ongoingCustomer;
     if (other != null && other != customerNumber) return false;
+    final now = _clock();
+    final photoId = photo == null
+        ? null
+        : '${_auth.user?.employeeId ?? ''}_${customerNumber}_${now.microsecondsSinceEpoch.toRadixString(36)}';
     calls[customerNumber] = CallRecord(
       customerNumber: customerNumber,
       status: CallStatus.ongoing,
@@ -157,9 +189,69 @@ class CallState extends ChangeNotifier with SafeNotifier {
       startAccuracyM: fix?.accuracyM,
       isInsideGeo: isInsideGeo,
       deviationM: deviationM,
+      photoId: photoId,
+      photoPath: photo?.path,
     );
     await _save();
+    if (photo != null) {
+      final call = routeCall ?? const {};
+      lastPhotoUpload = _outbox.send('Start call photo', '/api/v1/route/start-call-photo', {
+        'mobile_photo_id': photoId,
+        'employee_id': _auth.user?.employeeId,
+        'customer_number': customerNumber,
+        'control_number': call['control_number'],
+        'item_number': call['item_number'],
+        'call_date': call['call_date'],
+        'taken_at': endRouteDate(photo.takenAt),
+        'lat': fix?.lat,
+        'lng': fix?.lng,
+        'photo': photo.dataUrl,
+      });
+    }
     return true;
+  }
+
+  /// The background upload of the last Start call photo (for tests and the call screen).
+  Future<OutboxResult>? lastPhotoUpload;
+
+  /// End call without an order: sends the no-order reason (route/feedback, queued when offline)
+  /// as the RN app's Feedback screen does, and ends the call. No end-call is sent.
+  Future<OutboxResult?> submitFeedback({
+    required Map<String, dynamic> routeCall,
+    required String reasonCode,
+    required String reasonDesc,
+    GeoFix? endFix,
+  }) async {
+    final customerNumber = (routeCall['customer_number'] ?? '').toString();
+    final r = calls[customerNumber];
+    if (r == null) return null;
+    final now = _clock();
+    final result = await _outbox.send('Feedback', '/api/v1/route/feedback', {
+      'employee_id': _auth.user?.employeeId,
+      'control_number': routeCall['control_number'],
+      'customer_number': customerNumber,
+      'item_number': routeCall['item_number'],
+      'call_date': routeCall['call_date'] ?? endRouteDate(now, withTime: false),
+      'reason_code': reasonCode,
+      'reason_desc': reasonDesc,
+      'time_stamp': endRouteDate(now),
+      'shipping_address': routeCall['address'],
+      'starttime': r.startTime,
+      'start_lat': r.startLat,
+      'start_lng': r.startLng,
+      'endtime': endRouteDate(now),
+      'end_lat': endFix?.lat ?? 0,
+      'end_lng': endFix?.lng ?? 0,
+      'is_inside_geo': r.isInsideGeo,
+      'deviation_in_meters': r.deviationM,
+      'mobile_order_id': '${now.toUtc().toIso8601String()}_${now.microsecondsSinceEpoch.toRadixString(36)}',
+    });
+    r.feedbackCode = reasonCode;
+    r.feedbackDesc = reasonDesc;
+    r.status = CallStatus.completed;
+    r.endTime = endRouteDate(now);
+    await _save();
+    return result;
   }
 
   /// Cancel Call is allowed until the order is signed or today's outlet inventory is saved.

@@ -1,5 +1,6 @@
 // Adds what the app needs to the platform files that `flutter create .` generates (they are not
-// in this repo): internet + location permissions on Android, the location reason on iOS.
+// in this repo): internet + location permissions on Android, the location and camera reasons on iOS.
+// (Android needs no camera permission: the photo is taken by the phone's camera app.)
 // Safe to run again -- it only adds what is missing.
 //
 //     dart run tool/patch_platform_files.dart
@@ -11,8 +12,11 @@ const _androidPermissions = [
   'android.permission.ACCESS_COARSE_LOCATION',
 ];
 
-const _iosReason = 'SFA uses your location to check you are at the customer when you start a call, '
-    'and to show you on the route map.';
+const _iosReasons = {
+  'NSLocationWhenInUseUsageDescription': 'SFA uses your location to check you are at the customer when you start a '
+      'call, and to show you on the route map.',
+  'NSCameraUsageDescription': 'SFA takes a photo of the outlet when you start a call.',
+};
 
 void main() {
   var changed = false;
@@ -41,18 +45,18 @@ void main() {
   final plist = File('ios/Runner/Info.plist');
   if (plist.existsSync()) {
     var text = plist.readAsStringSync();
-    if (!text.contains('NSLocationWhenInUseUsageDescription')) {
-      final at = text.lastIndexOf('</dict>');
-      if (at >= 0) {
-        text = text.replaceRange(
-            at, at, '\t<key>NSLocationWhenInUseUsageDescription</key>\n\t<string>$_iosReason</string>\n');
-        plist.writeAsStringSync(text);
-        changed = true;
-        stdout.writeln('Info.plist: added NSLocationWhenInUseUsageDescription');
+    for (final entry in _iosReasons.entries) {
+      if (text.contains(entry.key)) {
+        stdout.writeln('Info.plist: ${entry.key} already there');
+        continue;
       }
-    } else {
-      stdout.writeln('Info.plist: location reason already there');
+      final at = text.lastIndexOf('</dict>');
+      if (at < 0) break;
+      text = text.replaceRange(at, at, '\t<key>${entry.key}</key>\n\t<string>${entry.value}</string>\n');
+      changed = true;
+      stdout.writeln('Info.plist: added ${entry.key}');
     }
+    plist.writeAsStringSync(text);
   }
   if (changed) stdout.writeln('Done. Rebuild the app (flutter run) for the changes to take effect.');
 }

@@ -199,7 +199,8 @@ class _RouteCallScheduleScreenState extends State<RouteCallScheduleScreen> {
   final record = calls.record(call.customerNumber);
   if (state.isOngoing(call.customerNumber)) return ('In call', Tone.info);
   if (state.isDone(call.customerNumber)) {
-    return record != null && !record.hasOrder ? ('No order', Tone.warning) : ('Ordered', Tone.success);
+    if (record != null && !record.hasOrder) return (record.hasFeedback ? 'Feedback' : 'No order', Tone.warning);
+    return ('Ordered', Tone.success);
   }
   return ('Pending', Tone.neutral);
 }

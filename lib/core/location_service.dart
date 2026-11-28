@@ -51,6 +51,13 @@ abstract class LocationService {
 
   /// Opens the phone's location settings (service off) or the app's settings (permission refused).
   Future<void> openSettings(LocationProblem problem);
+
+  /// Whether location can be used right now: null when it can, otherwise why not. With
+  /// [request], asks for the permission when it hasn't been decided yet.
+  Future<LocationProblem?> availability({bool request = true});
+
+  /// Fires when location is turned on or off on the phone.
+  Stream<void> get changes;
 }
 
 class GeolocatorLocationService implements LocationService {
@@ -92,6 +99,31 @@ class GeolocatorLocationService implements LocationService {
 
   static GeoFix _toFix(Position p) =>
       GeoFix(lat: p.latitude, lng: p.longitude, accuracyM: p.accuracy, time: p.timestamp);
+
+  @override
+  Future<LocationProblem?> availability({bool request = true}) async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return LocationProblem.serviceOff;
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied && request) permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.deniedForever) return LocationProblem.deniedForever;
+      if (permission == LocationPermission.denied || permission == LocationPermission.unableToDetermine) {
+        return LocationProblem.denied;
+      }
+      return null;
+    } catch (_) {
+      return LocationProblem.failed;
+    }
+  }
+
+  @override
+  Stream<void> get changes {
+    try {
+      return Geolocator.getServiceStatusStream().map((_) {});
+    } catch (_) {
+      return const Stream.empty();
+    }
+  }
 
   @override
   Future<void> openSettings(LocationProblem problem) async {

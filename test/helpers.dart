@@ -1,8 +1,12 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:sfa_mobile/core/api_client.dart';
 import 'package:sfa_mobile/core/formatting.dart';
 import 'package:sfa_mobile/core/location_service.dart';
 import 'package:sfa_mobile/core/offline_store.dart';
 import 'package:sfa_mobile/core/outbox.dart';
+import 'package:sfa_mobile/core/photo_service.dart';
 import 'package:sfa_mobile/core/token_storage.dart';
 import 'package:sfa_mobile/features/auth/auth_repository.dart';
 import 'package:sfa_mobile/features/auth/auth_state.dart';
@@ -228,4 +232,30 @@ class FakeLocationService implements LocationService {
 
   @override
   Future<void> openSettings(LocationProblem problem) async => settingsOpened.add(problem);
+
+  /// What availability() answers (null = location usable).
+  LocationProblem? problem;
+
+  @override
+  Future<LocationProblem?> availability({bool request = true}) async => problem;
+
+  @override
+  Stream<void> get changes => const Stream.empty();
+}
+
+/// A 1x1 PNG (decodable by Image.memory in widget tests).
+final Uint8List tinyPng = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=');
+
+/// A camera that returns [photo] (a tiny PNG by default; null = cancelled).
+class FakePhotoService implements PhotoService {
+  FakePhotoService({this.cancel = false});
+  bool cancel;
+  int opened = 0;
+
+  @override
+  Future<CapturedPhoto?> takePhoto({required int maxSizePx, required int quality}) async {
+    opened++;
+    return cancel ? null : CapturedPhoto(bytes: tinyPng, takenAt: DateTime(2026, 11, 28, 9, 30), path: '/tmp/p.jpg');
+  }
 }
