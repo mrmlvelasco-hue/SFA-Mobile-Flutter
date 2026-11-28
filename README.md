@@ -203,7 +203,7 @@ To check the backend side of the order flow without the phone:
 ## Known gaps
 
 - **Forgot password**: still no backend route (the PHP app never had one); the link explains
-  that an administrator resets it in the portal. Change password (signed in) works.
+  opens a placeholder; an administrator resets passwords in the portal. Change password (signed in) works.
 - **Session restore uses the saved login response**: reopening the app the same day restores the
   user saved at login (there's no `/me` endpoint to re-fetch it). If the server rejects the token
   ("Unauthenticated."), the app returns to the login screen with "Your session has expired".
