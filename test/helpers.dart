@@ -5,6 +5,7 @@ import 'package:sfa_mobile/core/api_client.dart';
 import 'package:sfa_mobile/core/formatting.dart';
 import 'package:sfa_mobile/core/location_service.dart';
 import 'package:sfa_mobile/core/offline_store.dart';
+import 'package:sfa_mobile/core/online_api.dart';
 import 'package:sfa_mobile/core/outbox.dart';
 import 'package:sfa_mobile/core/photo_service.dart';
 import 'package:sfa_mobile/core/token_storage.dart';
@@ -194,6 +195,29 @@ class FakeMasterDataRepository extends MasterDataRepository {
 
 /// An Outbox that answers from [answer] instead of the network and records what was posted.
 /// Set [online] to false to act as if there is no connection.
+/// An OnlineApi that answers from [answer] and records the paths asked for. Used for the
+/// read-only/refresh endpoints (Order Status, SAP document numbers, ...).
+class FakeOnlineApi extends OnlineApi {
+  final List<String> asked = [];
+  final List<Map<String, dynamic>> bodies = [];
+  ApiEnvelope Function(String path, Map<String, dynamic> args) answer =
+      (_, __) => ApiEnvelope(code: 200, status: 'Success', message: 'ok', data: const []);
+
+  @override
+  Future<ApiEnvelope> get(String path, [Map<String, dynamic> query = const {}]) async {
+    asked.add(path);
+    bodies.add(query);
+    return answer(path, query);
+  }
+
+  @override
+  Future<ApiEnvelope> post(String path, Map<String, dynamic> body) async {
+    asked.add(path);
+    bodies.add(body);
+    return answer(path, body);
+  }
+}
+
 class FakeOutbox extends Outbox {
   FakeOutbox({InMemoryOfflineStore? store}) : super(store: store ?? InMemoryOfflineStore());
 

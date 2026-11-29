@@ -65,6 +65,10 @@ class OrderDetailsScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               if (order != null) _row('Sent at', order!.sentAt),
+                              // What the outlet asks for. Blank until SAP has the order -- when
+                              // SAP was unreachable the office pushes it from the portal later.
+                              if (order?.status == OrderStatus.submitted)
+                                _row('SAP order', order!.sapNumber ?? 'Not in SAP yet'),
                               if (order?.batch != null) _row('Batch', order!.batch!),
                               _row('Call started', record.startTime),
                               _row('Call ended', record.endTime ?? 'Ongoing'),

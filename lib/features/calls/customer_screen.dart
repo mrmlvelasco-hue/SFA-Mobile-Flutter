@@ -658,7 +658,8 @@ class _Activity extends StatelessWidget {
 }
 
 class _OrderStatusBanner extends StatelessWidget {
-  const _OrderStatusBanner({super.key, required this.tone, required this.icon, required this.title, this.message, this.onTap});
+  const _OrderStatusBanner({super.key, required this.tone, required this.icon, required this.title, this.message,
+      this.sapNumber, this.onTap});
 
   factory _OrderStatusBanner.forOrder(SalesOrder order, {Key? key, int? number, VoidCallback? onTap}) {
     final label = number == null ? 'Order' : 'Order $number';
@@ -668,13 +669,19 @@ class _OrderStatusBanner extends StatelessWidget {
       OrderStatus.failed => (Tone.danger, Icons.error_outline, '$label not accepted'),
       _ => (Tone.success, Icons.check_circle_outline, '$label sent · $total'),
     };
-    return _OrderStatusBanner(key: key, tone: tone, icon: icon, title: title, message: order.message, onTap: onTap);
+    // With the number shown on its own line, repeating it in the message is noise.
+    final message = order.isInSap ? null : order.message;
+    return _OrderStatusBanner(key: key, tone: tone, icon: icon, title: title, message: message,
+        sapNumber: order.sapNumber, onTap: onTap);
   }
 
   final Tone tone;
   final IconData icon;
   final String title;
   final String? message;
+
+  /// The SAP sales document number, shown on its own line: it is what the outlet asks for.
+  final String? sapNumber;
   final VoidCallback? onTap;
 
   @override
@@ -698,6 +705,13 @@ class _OrderStatusBanner extends StatelessWidget {
                   children: [
                     Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tone.foreground)),
                     if ((message ?? '').isNotEmpty) Text(message!, style: TextStyle(fontSize: 12, color: tone.foreground)),
+                    if ((sapNumber ?? '').isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text('SAP order $sapNumber',
+                            style: TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w700, color: tone.foreground, letterSpacing: .3)),
+                      ),
                   ],
                 ),
               ),

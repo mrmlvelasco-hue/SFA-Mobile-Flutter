@@ -22,24 +22,6 @@ import 'package:sfa_mobile/features/route_calls/route_call.dart';
 
 import 'helpers.dart';
 
-class FakeOnlineApi extends OnlineApi {
-  final List<String> asked = [];
-  ApiEnvelope Function(String path, Map<String, dynamic> args) answer =
-      (_, __) => ApiEnvelope(code: 200, status: 'Success', message: 'ok', data: const []);
-
-  @override
-  Future<ApiEnvelope> get(String path, [Map<String, dynamic> query = const {}]) async {
-    asked.add(path);
-    return answer(path, query);
-  }
-
-  @override
-  Future<ApiEnvelope> post(String path, Map<String, dynamic> body) async {
-    asked.add(path);
-    return answer(path, body);
-  }
-}
-
 const _routeCall = {
   'customer_number': 'C1',
   'outlet_name': 'UPHR - LAS PINAS',

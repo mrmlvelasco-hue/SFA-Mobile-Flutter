@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/formatting.dart';
 import '../../core/location_service.dart';
 import '../../core/offline_store.dart';
+import '../../core/online_api.dart';
 import '../../core/photo_service.dart';
 import '../../core/outbox.dart';
 import '../../core/safe_notifier.dart';
@@ -20,7 +21,15 @@ enum CallActivity { payment, empties, salesReturn }
 /// ORDER_MULTIPLE_PER_CALL is on, as in the old app; each goes to order/submit with its own
 /// mobile_order_id and the server numbers them (batch "... - 1", "... - 2").
 class SalesOrder {
-  SalesOrder({required this.id, required this.draft, required this.status, required this.sentAt, this.message, this.batch});
+  SalesOrder({
+    required this.id,
+    required this.draft,
+    required this.status,
+    required this.sentAt,
+    this.message,
+    this.batch,
+    this.sapNumber,
+  });
 
   /// The mobile_order_id sent with it.
   final String id;
@@ -32,6 +41,14 @@ class SalesOrder {
   String? message;
   String? batch;
 
+  /// The SAP sales document number, once SAP has the order. The outlet asks the salesperson for
+  /// it, so it has to be visible on the phone. It arrives either in the submit response or, when
+  /// SAP was unreachable at the time and the office pushed the order later, from
+  /// [CallState.refreshSapNumbers].
+  String? sapNumber;
+
+  bool get isInSap => (sapNumber ?? '').isNotEmpty;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'draft': draft.toJson(),
@@ -39,6 +56,7 @@ class SalesOrder {
         'sent_at': sentAt,
         'message': message,
         'batch': batch,
+        'sap_number': sapNumber,
       };
 
   factory SalesOrder.fromJson(Map<String, dynamic> j) => SalesOrder(
@@ -48,6 +66,7 @@ class SalesOrder {
         sentAt: (j['sent_at'] ?? '').toString(),
         message: j['message']?.toString(),
         batch: j['batch']?.toString(),
+        sapNumber: (j['sap_number']?.toString().isEmpty ?? true) ? null : j['sap_number'].toString(),
       );
 }
 
@@ -559,8 +578,19 @@ class CallState extends ChangeNotifier with SafeNotifier {
       } else {
         final request = result.envelope.data is Map ? (result.envelope.data as Map)['request'] : null;
         final sap = request is Map ? request['sap_response'] : null;
+        final sapOk = request is! Map || request['sap_success'] != false;
         order.batch = request is Map ? request['batch']?.toString() : null;
-        order.message = (sap == null || sap.toString().isEmpty) ? 'Order submitted.' : 'Order submitted. SAP: $sap';
+        final sapText = sap?.toString() ?? '';
+        if (sapOk && sapText.isNotEmpty) {
+          // On success the backend returns the SAP document number itself.
+          order.sapNumber = sapText;
+          order.message = 'Order submitted. SAP order $sapText.';
+        } else if (sapOk) {
+          order.message = 'Order submitted.';
+        } else {
+          // Saved either way -- the office can push it to SAP from the portal.
+          order.message = 'Order submitted. Not in SAP yet: $sapText';
+        }
       }
       r.orders.add(order);
       r.draft = null;
@@ -570,6 +600,50 @@ class CallState extends ChangeNotifier with SafeNotifier {
     }
     await _save();
     return result;
+  }
+
+  /// Asks the server for the SAP document number of the orders on this phone that don't have one
+  /// yet, and keeps whatever has arrived since.
+  ///
+  /// An order submitted while SAP was unreachable is saved without a number; the office pushes it
+  /// from the portal later. Without this the salesperson would never see the number for those
+  /// orders, and the outlet asks for it. Safe to call whenever a screen showing orders opens:
+  /// orders that already have a number are not asked about, and no connection is not an error.
+  Future<bool> refreshSapNumbers() async {
+    final waiting = <String>[
+      for (final call in calls.values)
+        for (final order in call.orders)
+          if (!order.isInSap && order.status == OrderStatus.submitted && order.id.isNotEmpty) order.id,
+    ];
+    if (waiting.isEmpty) return false;
+    final envelope = await OnlineApi.instance.post('/api/v1/order/sap-status', {'mobile_order_ids': waiting});
+    if (!envelope.isSuccess) return false;
+    final data = envelope.data;
+    final list = data is Map ? data['orders'] : null;
+    if (list is! List) return false;
+
+    final numbers = <String, String>{};
+    for (final row in list) {
+      if (row is! Map) continue;
+      final id = (row['mobile_order_id'] ?? '').toString();
+      final number = (row['sales_order_num'] ?? '').toString().trim();
+      if (id.isNotEmpty && number.isNotEmpty) numbers[id] = number;
+    }
+    if (numbers.isEmpty) return false;
+
+    var changed = false;
+    for (final call in calls.values) {
+      for (final order in call.orders) {
+        final number = numbers[order.id];
+        if (number != null && !order.isInSap) {
+          order.sapNumber = number;
+          order.message = 'Order submitted. SAP order $number.';
+          changed = true;
+        }
+      }
+    }
+    if (changed) await _save();
+    return changed;
   }
 
   /// End Call. With an order, sends route/end-call (queued when offline), as the RN app does. A

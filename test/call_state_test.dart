@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sfa_mobile/core/api_client.dart';
 import 'package:sfa_mobile/core/offline_store.dart';
+import 'package:sfa_mobile/core/online_api.dart';
 import 'package:sfa_mobile/features/calls/call_state.dart';
 import 'package:sfa_mobile/features/calls/order_draft.dart';
 import 'package:sfa_mobile/features/calls/outlet_inventory_screen.dart';
@@ -207,5 +208,108 @@ void main() {
         clock: () => DateTime(2026, 11, 20));
     await tomorrow.load();
     expect(tomorrow.calls, isEmpty);
+  });
+
+  group('SAP document number', () {
+    // The outlet asks the salesperson for the SAP number, so it has to reach the phone -- either
+    // in the submit response, or later when the office pushes the order from the portal.
+
+    Future<CallState> submitWith(FakeOutbox outbox, {InMemoryOfflineStore? store}) async {
+      final state = _state(outbox, store ?? InMemoryOfflineStore());
+      await state.startCall('C1');
+      _draftOf(state);
+      await state.submitOrder(routeCall: _routeCall, creditTerm: 'R030', signature: 'data:x', remarks: '');
+      return state;
+    }
+
+    test('kept from the submit response when SAP accepted the order', () async {
+      final outbox = FakeOutbox()
+        ..answer = (_, __) => ApiEnvelope(code: 200, status: 'Success', message: 'Success', data: {
+              'request': {'sap_success': true, 'sap_response': '0012345678'}
+            });
+      final state = await submitWith(outbox);
+      final order = state.record('C1')!.orders.single;
+      expect(order.sapNumber, '0012345678');
+      expect(order.isInSap, isTrue);
+      expect(order.message, contains('0012345678'));
+    });
+
+    test('not set when SAP refused, and the order is still submitted', () async {
+      final outbox = FakeOutbox()
+        ..answer = (_, __) => ApiEnvelope(code: 200, status: 'Success', message: 'Success', data: {
+              'request': {'sap_success': false, 'sap_response': 'Saved. Not sent to SAP yet.'}
+            });
+      final state = await submitWith(outbox);
+      final order = state.record('C1')!.orders.single;
+      expect(order.sapNumber, isNull);
+      expect(order.isInSap, isFalse);
+      expect(order.status, OrderStatus.submitted, reason: 'the order itself reached the server');
+      expect(order.message, contains('Not in SAP yet'));
+    });
+
+    test('arrives later: refreshSapNumbers asks only about the orders still without one', () async {
+      final outbox = FakeOutbox()
+        ..answer = (_, __) => ApiEnvelope(code: 200, status: 'Success', message: 'Success', data: {
+              'request': {'sap_success': false, 'sap_response': 'Saved. Not sent to SAP yet.'}
+            });
+      final state = await submitWith(outbox);
+      final mobileOrderId = state.record('C1')!.orders.single.id;
+
+      final api = FakeOnlineApi()
+        ..answer = (_, __) => ApiEnvelope(code: 200, status: 'Success', message: 'Success', data: {
+              'orders': [
+                {'mobile_order_id': mobileOrderId, 'sales_order_num': '0098765432', 'in_sap': true},
+              ]
+            });
+      OnlineApi.instance = api;
+      addTearDown(() => OnlineApi.instance = OnlineApi());
+
+      expect(await state.refreshSapNumbers(), isTrue);
+      expect(api.asked, ['/api/v1/order/sap-status']);
+      expect(api.bodies.single['mobile_order_ids'], [mobileOrderId]);
+      final order = state.record('C1')!.orders.single;
+      expect(order.sapNumber, '0098765432');
+      expect(order.message, contains('0098765432'));
+    });
+
+    test('nothing to ask about: no request at all', () async {
+      final outbox = FakeOutbox()
+        ..answer = (_, __) => ApiEnvelope(code: 200, status: 'Success', message: 'Success', data: {
+              'request': {'sap_success': true, 'sap_response': '0012345678'}
+            });
+      final state = await submitWith(outbox);
+      final api = FakeOnlineApi();
+      OnlineApi.instance = api;
+      addTearDown(() => OnlineApi.instance = OnlineApi());
+
+      expect(await state.refreshSapNumbers(), isFalse);
+      expect(api.asked, isEmpty, reason: 'the order already has its number');
+    });
+
+    test('no connection leaves the orders as they are', () async {
+      final outbox = FakeOutbox()
+        ..answer = (_, __) => ApiEnvelope(code: 200, status: 'Success', message: 'Success', data: {
+              'request': {'sap_success': false, 'sap_response': 'Saved. Not sent to SAP yet.'}
+            });
+      final state = await submitWith(outbox);
+      OnlineApi.instance = FakeOnlineApi()..answer = (_, __) => ApiEnvelope(code: 0, message: 'offline');
+      addTearDown(() => OnlineApi.instance = OnlineApi());
+
+      expect(await state.refreshSapNumbers(), isFalse);
+      expect(state.record('C1')!.orders.single.sapNumber, isNull);
+    });
+
+    test('survives a restart of the app', () async {
+      final store = InMemoryOfflineStore();
+      final outbox = FakeOutbox()
+        ..answer = (_, __) => ApiEnvelope(code: 200, status: 'Success', message: 'Success', data: {
+              'request': {'sap_success': true, 'sap_response': '0012345678'}
+            });
+      await submitWith(outbox, store: store);
+
+      final again = _state(FakeOutbox(), store);
+      await again.load();
+      expect(again.record('C1')!.orders.single.sapNumber, '0012345678');
+    });
   });
 }

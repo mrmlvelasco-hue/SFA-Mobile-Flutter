@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -16,8 +18,24 @@ import '../route_calls/route_call_state.dart';
 /// Today's orders taken on this phone -- sent, waiting for a connection, not accepted, or still
 /// being taken -- and the customers whose order already reached the server. Tapping one opens
 /// the customer's call.
-class OrdersScreen extends StatelessWidget {
+class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key});
+
+  @override
+  State<OrdersScreen> createState() => _OrdersScreenState();
+}
+
+class _OrdersScreenState extends State<OrdersScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // An order submitted while SAP was unreachable gets its document number only once the office
+    // pushes it from the portal. Ask on open so the number appears without the salesperson
+    // having to do anything; with nothing waiting this makes no request at all.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(context.read<CallState>().refreshSapNumbers());
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -51,37 +69,40 @@ class OrdersScreen extends StatelessWidget {
           subtitle: "Today's orders · ${sent.length} taken · ₱ ${numberWithDecimals(total)}",
         ),
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-            children: [
-              if (entries.isEmpty && earlier.isEmpty)
-                const SfaCard(
-                  child: Text('No orders yet today. Start a call from Route to take one.', style: AppText.caption),
-                ),
-              for (final e in entries) ...[
-                _OrderTile(entry: e, call: callOf(e.record.customerNumber)),
-                const SizedBox(height: 10),
-              ],
-              if (earlier.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                const Text('Already on the server', style: AppText.section),
-                const SizedBox(height: 10),
-                for (final c in earlier) ...[
-                  SfaCard(
-                    onTap: () => pushCallScreen(context, CustomerScreen(call: c), name: customerRouteName),
-                    child: Row(
-                      children: [
-                        const TagBadge('SO'),
-                        const SizedBox(width: 12),
-                        Expanded(child: Text(c.outletName, style: AppText.strong)),
-                        const StatusPill('Ordered', tone: Tone.success),
-                      ],
-                    ),
+          child: RefreshIndicator(
+            onRefresh: () => context.read<CallState>().refreshSapNumbers(),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+              children: [
+                if (entries.isEmpty && earlier.isEmpty)
+                  const SfaCard(
+                    child: Text('No orders yet today. Start a call from Route to take one.', style: AppText.caption),
                   ),
+                for (final e in entries) ...[
+                  _OrderTile(entry: e, call: callOf(e.record.customerNumber)),
                   const SizedBox(height: 10),
                 ],
+                if (earlier.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  const Text('Already on the server', style: AppText.section),
+                  const SizedBox(height: 10),
+                  for (final c in earlier) ...[
+                    SfaCard(
+                      onTap: () => pushCallScreen(context, CustomerScreen(call: c), name: customerRouteName),
+                      child: Row(
+                        children: [
+                          const TagBadge('SO'),
+                          const SizedBox(width: 12),
+                          Expanded(child: Text(c.outletName, style: AppText.strong)),
+                          const StatusPill('Ordered', tone: Tone.success),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ],
@@ -147,6 +168,11 @@ class _OrderTile extends StatelessWidget {
               Text('₱ ${numberWithDecimals(draft?.totalEstimated ?? 0)}', style: AppText.display(15)),
             ],
           ),
+          if (order?.isInSap ?? false) ...[
+            const SizedBox(height: 6),
+            Text('SAP order ${order!.sapNumber}',
+                style: AppText.caption.copyWith(color: Tone.success.foreground, fontWeight: FontWeight.w700)),
+          ],
           if (orderStatus == OrderStatus.failed && (message ?? '').isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(message!, style: AppText.caption.copyWith(color: Tone.danger.foreground)),
