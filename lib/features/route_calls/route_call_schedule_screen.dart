@@ -20,8 +20,7 @@ import 'route_call_state.dart';
 /// app), All/Pending/Done, and one card per customer with its status (Pending, In call, Ordered,
 /// No order). Tapping a customer opens the call screen.
 ///
-/// Not ported yet: the map of customer locations (needs a maps package + API key, deferred with
-/// GPS).
+/// The map button in the header shows the same customers as pins (route_map_screen.dart).
 class RouteCallScheduleScreen extends StatefulWidget {
   const RouteCallScheduleScreen({super.key});
 

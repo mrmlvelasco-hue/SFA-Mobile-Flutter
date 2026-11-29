@@ -573,8 +573,8 @@ class CallState extends ChangeNotifier with SafeNotifier {
   }
 
   /// End Call. With an order, sends route/end-call (queued when offline), as the RN app does. A
-  /// call without an order ends here only: the RN app asks for a no-order feedback reason at this
-  /// point (Feedback screen, not ported yet) and sends no end-call.
+  /// call without an order goes through the Feedback screen instead (submitFeedback), which is
+  /// what the RN app does: a no-order reason to route/feedback and no end-call.
   Future<OutboxResult?> endCall(Map<String, dynamic> routeCall, {GeoFix? endFix}) async {
     final customerNumber = (routeCall['customer_number'] ?? '').toString();
     final r = calls[customerNumber];
